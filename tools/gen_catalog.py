@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+"""Generate include/catalog.rh from ui/block-catalog.json.
+
+The Ran language keeps button captions and labels as compile-time string
+literals and has no arrays of strings, so the Pocket Up palette is lowered
+into generated lookup functions (match on i64 -> str) plus one guarded
+button() call site per block/category.
+
+Usage:
+    python3 tools/gen_catalog.py            # write include/catalog.rh
+    python3 tools/gen_catalog.py --check    # fail if the file is stale
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CATALOG_JSON = ROOT / "ui" / "block-catalog.json"
+OUTPUT = ROOT / "include" / "catalog.rh"
+
+# Pocket Up control-flow block ids -> engine control codes.
+CTRL = {
+    "repeat": 1,
+    "for": 2,
+    "foreach": 3,
+    "cycleForever": 4,
+    "repeatIsTrue": 5,
+    "waitIfTrue": 6,
+    "waitIfTrue2": 6,
+    "if": 7,
+    "if (2)": 7,
+    "ifElse (2)": 8,
+    "else": 9,
+    "endIf": 10,
+    "endRepeat": 11,
+    "endCycleForever": 12,
+    "endFor": 13,
+    "endForeach": 14,
+    "endWait": 15,
+}
+
+# Pocket Up behaviour ids -> engine action codes (mirrors src/scene.rs).
+ACT = {
+    "setPosition": 1,
+    "setPositionX": 2,
+    "setPositionY": 3,
+    "editPositionX": 4,
+    "editPositionY": 5,
+    "goSteps": 6,
+    "jump": 7,
+    "jumpX": 8,
+    "jumpY": 9,
+    "jumpYIf": 10,
+    "speedStepsToSecoond": 11,
+    "setGravityAllObjects": 12,
+    "setGravityScale": 13,
+    "setSize": 20,
+    "editSize": 21,
+    "setAlpha": 22,
+    "editAlpha": 23,
+    "setBrightness": 24,
+    "editBrightness": 25,
+    "setColor": 26,
+    "editColor": 27,
+    "setRotate": 28,
+    "editRotateLeft": 29,
+    "editRotateRight": 30,
+    "rotateLeftForever": 31,
+    "rotateRightForever": 32,
+    "nextImage": 33,
+    "previousImage": 34,
+    "hide": 35,
+    "show": 36,
+    "setVariable": 40,
+    "fbSetValue": 41,
+    "editVariable": 42,
+    "deleteVariable": 43,
+    "setVariableToRandom": 44,
+    "addElementArray": 45,
+    "deleteElementArray": 46,
+    "deleteAllElementsArray": 47,
+    "pasteElementArray": 48,
+    "replaceElementArray": 49,
+    "deleteClone": 50,
+    "deleteAllClones": 51,
+    "clone": 52,
+    "startClone": 53,
+}
+
+BLOCKS_PER_PAGE = 3
+CATS_PER_PAGE = 3
+
+# Event-category ids that only switch the active event (no brick is added).
+TOUCH_EVENT_IDS = {"touchObject", "touchScreen", "onTouchObject", "onTouchScreen"}
+
+
+def rn_str(value: str) -> str:
+    out = value.replace("\\", "\\\\").replace('"', '\\"')
+    out = out.replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r")
+    return f'"{out}"'
+
+
+def color_int(hex_color: str) -> int:
+    return int(hex_color.strip().lstrip("#"), 16)
+
+
+def match_str_fn(name: str, param: str, cases: list[tuple[int, str]], fallback: str) -> str:
+    lines = [f"fn {name}({param}: i64) -> str {{", f"    return match {param} {{"]
+    for key, value in cases:
+        lines.append(f"        {key} => {rn_str(value)},")
+    lines.append(f"        _ => {rn_str(fallback)},")
+    lines.append("    };")
+    lines.append("}")
+    return "\n".join(lines)
+
+
+def match_int_fn(name: str, param: str, cases: list[tuple[int, int]], fallback: int) -> str:
+    lines = [f"fn {name}({param}: i64) -> i64 {{", f"    return match {param} {{"]
+    for key, value in cases:
+        lines.append(f"        {key} => {value},")
+    lines.append(f"        _ => {fallback},")
+    lines.append("    };")
+    lines.append("}")
+    return "\n".join(lines)
+
+
+def generate() -> str:
+    catalog = json.loads(CATALOG_JSON.read_text(encoding="utf-8"))
+    if not isinstance(catalog, list) or not catalog:
+        raise SystemExit("block-catalog.json must be a non-empty list")
+
+    flat: list[tuple[int, dict, dict]] = []
+    cat_first: list[int] = []
+    cat_size: list[int] = []
+    offset = 0
+    for cat_index, category in enumerate(catalog):
+        blocks = category.get("blocks") or []
+        if not blocks:
+            raise SystemExit(f"category {category.get('id')} has no blocks")
+        cat_first.append(offset)
+        cat_size.append(len(blocks))
+        for block in blocks:
+            flat.append((cat_index, category, block))
+        offset += len(blocks)
+
+    total = len(flat)
+    cat_pages = (len(catalog) + CATS_PER_PAGE - 1) // CATS_PER_PAGE
+
+    parts: list[str] = []
+    parts.append(
+        "// GENERATED FILE — run `python3 tools/gen_catalog.py` after editing\n"
+        "// ui/block-catalog.json. Lowers the Pocket Up palette into Ran lookup\n"
+        "// functions and guarded button() call sites (captions must be literals).\n"
+    )
+
+    parts.append(match_str_fn("cat_title", "c", [
+        (i, category["title"]) for i, category in enumerate(catalog)
+    ], "Категория"))
+    parts.append("")
+    parts.append(match_int_fn("cat_color", "c", [
+        (i, color_int(category["color"])) for i, category in enumerate(catalog)
+    ], 0x607D8B))
+    parts.append("")
+    parts.append(match_int_fn("cat_first", "c", [
+        (i, first) for i, first in enumerate(cat_first)
+    ], 0))
+    parts.append("")
+    parts.append(match_int_fn("cat_size", "c", [
+        (i, size) for i, size in enumerate(cat_size)
+    ], 0))
+    parts.append("")
+    parts.append(f"fn cat_count() -> i64 {{ return {len(catalog)}; }}")
+    parts.append(f"fn cat_pages() -> i64 {{ return {cat_pages}; }}")
+    parts.append(f"fn block_count() -> i64 {{ return {total}; }}")
+    parts.append("")
+
+    parts.append(match_str_fn("block_title", "i", [
+        (index, block["title"]) for index, (_, _, block) in enumerate(flat)
+    ], "Блок"))
+    parts.append("")
+    parts.append(match_str_fn("block_id", "i", [
+        (index, block["id"]) for index, (_, _, block) in enumerate(flat)
+    ], ""))
+    parts.append("")
+    parts.append(match_int_fn("block_cat", "i", [
+        (index, cat_index) for index, (cat_index, _, _) in enumerate(flat)
+    ], -1))
+    parts.append("")
+    parts.append(match_int_fn("block_ctrl", "i", [
+        (index, CTRL[block["id"]])
+        for index, (_, _, block) in enumerate(flat)
+        if block["id"] in CTRL
+    ], 0))
+    parts.append("")
+    parts.append(match_int_fn("block_act", "i", [
+        (index, ACT[block["id"]])
+        for index, (_, _, block) in enumerate(flat)
+        if block["id"] in ACT
+    ], 0))
+    parts.append("")
+
+    # Category buttons: three per page, guarded by (g_page, g_cpage).
+    parts.append(
+        "fn emit_cat_buttons() -> i64 {\n"
+        "    if (g_page != 3) { return 0; }"
+    )
+    for cat_index, category in enumerate(catalog):
+        page = cat_index // CATS_PER_PAGE
+        parts.append(f"    if (g_cpage == {page}) {{")
+        parts.append(
+            f"        if (button(\"p3cat{cat_index}\", {rn_str(category['title'])})) {{"
+            f" g_cat = {cat_index}; g_bpage = 0; g_page = 4; g_status = 0; return 1; }}"
+        )
+        parts.append("    }")
+    parts.append("    return 0;")
+    parts.append("}")
+    parts.append("")
+
+    # Block buttons: three per (category, page) slot.
+    parts.append(
+        "fn emit_block_buttons() -> i64 {\n"
+        "    if (g_page != 4) { return 0; }"
+    )
+    for cat_index in range(len(catalog)):
+        size = cat_size[cat_index]
+        pages = (size + BLOCKS_PER_PAGE - 1) // BLOCKS_PER_PAGE
+        for page in range(pages):
+            parts.append(f"    if (g_cat == {cat_index} && g_bpage == {page}) {{")
+            for slot in range(BLOCKS_PER_PAGE):
+                local = page * BLOCKS_PER_PAGE + slot
+                if local >= size:
+                    continue
+                index = cat_first[cat_index] + local
+                title = flat[index][2]["title"]
+                parts.append(
+                    f"        if (button(\"p4b{index}\", {rn_str(title)})) {{"
+                    f" return eng_add_catalog({index}); }}"
+                )
+            parts.append("    }")
+    parts.append("    return 0;")
+    parts.append("}")
+    parts.append("")
+
+    return "\n".join(parts)
+
+
+def main() -> int:
+    text = generate()
+    if "--check" in sys.argv:
+        current = OUTPUT.read_text(encoding="utf-8") if OUTPUT.exists() else ""
+        if current != text:
+            print(f"{OUTPUT} is stale — run python3 tools/gen_catalog.py", file=sys.stderr)
+            return 1
+        print(f"{OUTPUT}: OK")
+        return 0
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    OUTPUT.write_text(text, encoding="utf-8")
+    print(f"wrote {OUTPUT} ({len(text.splitlines())} lines)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

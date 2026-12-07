@@ -1,0 +1,324 @@
+// Canvas UI: the editor is drawn with pixel_rect on a fixed 320x180 logical
+// frame (the host scales it to the window). All coordinates are clamped to
+// the frame so the auto-scaled canvas never changes size between runs.
+// No text can be drawn on the canvas — the status line (label) and button
+// captions carry the wording; rects carry the structure.
+
+fn ui_rect(x: i64, y: i64, w: i64, h: i64, color: i64) {
+    if (w <= 0 || h <= 0) { return; }
+    let mut x0 = x;
+    let mut y0 = y;
+    let mut x1 = x + w;
+    let mut y1 = y + h;
+    if (x0 < 0) { x0 = 0; }
+    if (y0 < 0) { y0 = 0; }
+    if (x1 > 320) { x1 = 320; }
+    if (y1 > 180) { y1 = 180; }
+    if (x1 <= x0 || y1 <= y0) { return; }
+    pixel_rect(x0, y0, x1 - x0, y1 - y0, color);
+}
+
+fn ui_shade(color: i64, bright: i64) -> i64 {
+    // Ran has no bit-shift operators: split/add channels arithmetically.
+    let r0 = color / 65536;
+    let g0 = (color - r0 * 65536) / 256;
+    let b0 = color - r0 * 65536 - g0 * 256;
+    let mut r = r0 * bright / 100;
+    let mut g = g0 * bright / 100;
+    let mut b = b0 * bright / 100;
+    if (r > 255) { r = 255; }
+    if (g > 255) { g = 255; }
+    if (b > 255) { b = 255; }
+    if (r < 0) { r = 0; }
+    if (g < 0) { g = 0; }
+    if (b < 0) { b = 0; }
+    return r * 65536 + g * 256 + b;
+}
+
+// ---- chrome ---------------------------------------------------------------
+fn ui_frame() {
+    ui_rect(0, 0, 320, 180, 0x062D38);
+    ui_rect(0, 0, 320, 20, 0x073B49);
+    ui_rect(0, 20, 320, 1, 0x105365);
+    ui_rect(4, 4, 12, 12, 0x27B9A4);
+    ui_rect(7, 7, 6, 6, 0x062D38);
+    ui_rect(0, 171, 320, 9, 0x052933);
+    // page indicator dots (projects=0 editor=1 objects=2 cats=3 blocks=4
+    // vars=5 run=6)
+    let mut p = 0;
+    while (p < 7) {
+        let mut c = 0x12414F;
+        if (p == g_page) { c = 0x27B9A4; }
+        ui_rect(8 + p * 14, 174, 6, 3, c);
+        p = p + 1;
+    }
+    ui_rect(296, 174, 16, 3, 0x12414F);
+    if (g_running == 1) { ui_rect(296, 174, 16, 3, 0x55C667); }
+}
+
+// ---- stage preview --------------------------------------------------------
+fn ui_sprite(bx: i64, by: i64, bw: i64, bh: i64, idx: i64) {
+    let cx = bx + bw / 2;
+    let cy = by + bh / 2;
+    let px = cx + ob_x[idx] * bw / 480000;
+    let py = cy - ob_y[idx] * bh / 270000;
+    let base = bh * 62 / 270;
+    let mut s = ob_z[idx] * base / 100;
+    if (s < 4) { s = 4; }
+    if (s > bw) { s = bw; }
+    let mut x0 = px - s / 2;
+    let mut y0 = py - s / 2;
+    if (x0 < bx + 1) { x0 = bx + 1; }
+    if (y0 < by + 1) { y0 = by + 1; }
+    if (x0 + s > bx + bw - 1) { x0 = bx + bw - 1 - s; }
+    if (y0 + s > by + bh - 1) { y0 = by + bh - 1 - s; }
+    let body = ui_shade(ob_t[idx], ob_b[idx]);
+    ui_rect(x0, y0, s, s, body);
+    // costume pattern (cheap stand-in for the bitmap costumes)
+    let c = ob_c[idx];
+    if (c == 1) {
+        ui_rect(x0 + s / 4, y0 + s / 4, s / 2, s / 2, ui_shade(0xFFFFFF, ob_b[idx]));
+    }
+    if (c == 2) {
+        ui_rect(x0, y0, s / 2, s / 2, ui_shade(0xFFFFFF, ob_b[idx]));
+        ui_rect(x0 + s / 2, y0 + s / 2, s - s / 2, s - s / 2, ui_shade(0xFFFFFF, ob_b[idx]));
+    }
+    if (c == 3) {
+        ui_rect(x0 + s / 2 - 1, y0 + 2, 2, s - 4, ui_shade(0xFFFFFF, ob_b[idx]));
+        ui_rect(x0 + 2, y0 + s / 2 - 1, s - 4, 2, ui_shade(0xFFFFFF, ob_b[idx]));
+    }
+    if (c == 4) {
+        ui_rect(x0 + s / 3, y0 + s / 3, s / 3, s / 3, ui_shade(0x000000, 100));
+    }
+    if (c == 5) {
+        ui_rect(x0 + s / 3, y0 + s / 3, s / 3, s / 3, ui_shade(0xFFFFFF, ob_b[idx]));
+    }
+}
+
+fn ui_stage(bx: i64, by: i64, bw: i64, bh: i64, sc: i64) {
+    ui_rect(bx, by, bw, bh, 0x0A4655);
+    ui_rect(bx + 1, by + 1, bw - 2, bh - 2, 0xEDF3F1);
+    ui_rect(bx + bw / 2, by + 2, 1, bh - 4, 0xDCE6E4);
+    ui_rect(bx + 2, by + bh / 2, bw - 4, 1, 0xDCE6E4);
+    let mut p = 0;
+    while (p < 3) {
+        let idx = sc * 3 + p;
+        if (ob_e[idx] == 1 && ob_v[idx] == 1) {
+            ui_sprite(bx + 1, by + 1, bw - 2, bh - 2, idx);
+        }
+        p = p + 1;
+    }
+    if (sc == g_scene && g_page == 1) {
+        // selection outline for the editor stage
+        ui_rect(bx, by, bw, 1, 0x27B9A4);
+        ui_rect(bx, by + bh - 1, bw, 1, 0x27B9A4);
+    }
+}
+
+// ---- projects page --------------------------------------------------------
+fn ui_projects() {
+    let mut s = 0;
+    while (s < 6) {
+        let y = 26 + s * 22;
+        let mut bg = 0x0A4655;
+        if (s == g_scene) { bg = 0x0D5A6B; }
+        ui_rect(8, y, 304, 19, bg);
+        if (sc_e[s] == 1) {
+            ui_rect(12, y + 3, 13, 13, 0x17A898);
+            ui_rect(15, y + 6, 7, 7, 0x0A4655);
+            // object count pips
+            let mut p = 0;
+            while (p < 3) {
+                if (ob_e[s * 3 + p] == 1) { ui_rect(30 + p * 6, y + 7, 4, 4, 0x91C94D); }
+                p = p + 1;
+            }
+            if (s == g_scene) { ui_rect(8, y, 2, 19, 0x27B9A4); }
+        } else {
+            ui_rect(12, y + 8, 13, 3, 0x12414F);
+        }
+        s = s + 1;
+    }
+}
+
+// ---- editor page ----------------------------------------------------------
+fn ui_editor() {
+    ui_stage(8, 26, 304, 78, g_scene);
+    // script strip: first four bricks of the current scene
+    ui_rect(8, 108, 304, 60, 0x083A47);
+    let mut shown = 0;
+    let mut i = 0;
+    while (i < g_brn && shown < 4) {
+        if (br_s[i] == g_scene && br_e[i] == g_event) {
+            let mut color = 0x607D8B;
+            if (br_k[i] == 11) {
+                if (br_b[i] >= 0) { color = cat_color(br_c[i]); }
+                if (br_d[i] >= 10) { color = 0x12414F; }
+            }
+            if (br_k[i] == 10) { color = 0x8E6BBF; }
+            if (br_k[i] == 0) { color = 0x9C3C44; }
+            let y = 111 + shown * 14;
+            ui_rect(11, y, 298, 12, 0x0A4655);
+            ui_rect(13, y + 2, 8, 8, color);
+            // argument bar: relative width of |a0|
+            let mut w = br_u[i] / 8;
+            if (w < 0) { w = 0 - w; }
+            if (w > 120) { w = 120; }
+            ui_rect(25, y + 5, w, 2, color);
+            shown = shown + 1;
+        }
+        i = i + 1;
+    }
+    if (shown == 0) { ui_rect(11, 111, 60, 12, 0x12414F); }
+}
+
+// ---- objects page ---------------------------------------------------------
+fn ui_objects() {
+    ui_stage(8, 26, 304, 66, g_scene);
+    let mut p = 0;
+    while (p < 3) {
+        let idx = g_scene * 3 + p;
+        let y = 96 + p * 24;
+        let mut bg = 0x0A4655;
+        if (p == g_obj) { bg = 0x0D5A6B; }
+        ui_rect(8, y, 304, 21, bg);
+        if (ob_e[idx] == 1) {
+            ui_rect(12, y + 4, 13, 13, ui_shade(ob_t[idx], ob_b[idx]));
+            ui_rect(29, y + 4, 6, 13, 0x17A898);
+            ui_rect(38, y + 4, 6, 13, 0x12414F);
+            // position bars
+            let mut bx = ob_x[idx] / 4000 + 150;
+            if (bx < 0) { bx = 0; }
+            if (bx > 240) { bx = 240; }
+            ui_rect(60, y + 5, bx / 2, 3, 0x91C94D);
+            let mut by = ob_y[idx] / 4000 + 150;
+            if (by < 0) { by = 0; }
+            if (by > 240) { by = 240; }
+            ui_rect(60, y + 12, by / 2, 3, 0x5B9BD5);
+            if (ob_c[idx] > 0) { ui_rect(290, y + 6, 9, 9, 0xE0A94C); }
+        } else {
+            ui_rect(12, y + 9, 13, 3, 0x12414F);
+        }
+        if (p == g_obj) { ui_rect(8, y, 2, 21, 0x27B9A4); }
+        p = p + 1;
+    }
+}
+
+// ---- categories page ------------------------------------------------------
+fn ui_categories() {
+    let mut k = 0;
+    while (k < 3) {
+        let idx = g_cpage * 3 + k;
+        let y = 30 + k * 44;
+        ui_rect(8, y, 304, 40, 0x0A4655);
+        if (idx < cat_count()) {
+            ui_rect(12, y + 6, 28, 28, cat_color(idx));
+            ui_rect(17, y + 11, 18, 18, 0x062D38);
+            ui_rect(12, y + 6, 28, 2, 0xFFFFFF);
+            let first = cat_first(idx);
+            let size = cat_size(idx);
+            let mut b = 0;
+            while (b < 3 && b < size) {
+                ui_rect(48 + b * 8, y + 30, 5, 4, cat_color(idx));
+                b = b + 1;
+            }
+            if (idx == g_cat && g_page == 4) { ui_rect(8, y, 2, 40, 0x27B9A4); }
+        } else {
+            ui_rect(12, y + 18, 28, 4, 0x12414F);
+        }
+        k = k + 1;
+    }
+}
+
+// ---- blocks page ----------------------------------------------------------
+fn ui_blocks() {
+    ui_rect(8, 26, 304, 22, 0x0A4655);
+    ui_rect(12, 31, 12, 12, cat_color(g_cat));
+    ui_rect(28, 33, 90, 8, 0x12414F);
+    ui_rect(28, 33, 30, 8, cat_color(g_cat));
+    let mut k = 0;
+    while (k < 3) {
+        let local = g_bpage * 3 + k;
+        let idx = cat_first(g_cat) + local;
+        let y = 54 + k * 30;
+        ui_rect(8, y, 304, 27, 0x0A4655);
+        if (local < cat_size(g_cat)) {
+            ui_rect(12, y + 6, 15, 15, cat_color(block_cat(idx)));
+            ui_rect(33, y + 8, 120, 5, 0x17A898);
+            ui_rect(33, y + 16, 70, 4, 0x12414F);
+            // argument indicators
+            ui_rect(250, y + 8, 24, 5, 0x9C3C44);
+            ui_rect(250, y + 16, 24, 5, 0x5B9BD5);
+        } else {
+            ui_rect(12, y + 12, 15, 3, 0x12414F);
+        }
+        k = k + 1;
+    }
+    // arg value bars
+    let mut w0 = iclamp(g_arg0 / 40 + 50, 2, 96);
+    let mut w1 = iclamp(g_arg1 / 40 + 50, 2, 96);
+    ui_rect(8, 148, 304, 20, 0x083A47);
+    ui_rect(12, 152, w0, 6, 0x9C3C44);
+    ui_rect(12, 161, w1, 5, 0x5B9BD5);
+    ui_rect(200, 152, 100, 6, 0x12414F);
+    ui_rect(200, 161, 100, 5, 0x12414F);
+    ui_rect(200, 152, g_bpage * 50, 6, 0x27B9A4);
+}
+
+// ---- variables page -------------------------------------------------------
+fn ui_variables() {
+    let mut p = 0;
+    while (p < 4) {
+        let idx = g_scene * 4 + p;
+        let y = 30 + p * 34;
+        let mut bg = 0x0A4655;
+        if (p == g_selvar) { bg = 0x0D5A6B; }
+        ui_rect(8, y, 304, 31, bg);
+        if (vr_e[idx] == 1) {
+            ui_rect(12, y + 5, 21, 21, 0x9C3C44);
+            ui_rect(16, y + 9, 13, 13, 0x062D38);
+            let mut w = vr_v[idx] / 200;
+            if (w < 0) { w = 0 - w; }
+            if (w > 150) { w = 150; }
+            ui_rect(40, y + 8, w, 6, 0x9C3C44);
+            ui_rect(40, y + 18, 100, 3, 0x12414F);
+            ui_rect(40, y + 18, w / 2 + 2, 3, 0xE0A94C);
+        } else {
+            ui_rect(12, y + 14, 21, 3, 0x12414F);
+        }
+        if (p == g_selvar) { ui_rect(8, y, 2, 31, 0x27B9A4); }
+        p = p + 1;
+    }
+}
+
+// ---- run page -------------------------------------------------------------
+fn ui_run() {
+    ui_stage(6, 26, 308, 130, g_runscene);
+    ui_rect(6, 158, 150, 11, 0x0A4655);
+    ui_rect(9, 161, 60, 5, 0x55C667);
+    ui_rect(164, 158, 150, 11, 0x0A4655);
+    ui_rect(167, 161, 90, 5, 0x17A898);
+    // live marker: shows the frame is ticking
+    ui_rect(300, 161, 11, 5, 0xE0A94C);
+}
+
+fn ui_render() {
+    // status line: one static label per screen (joined by the host with " | ")
+    if (g_page == 0 && g_sub == 0) { label("PocketCat · Мои проекты"); }
+    if (g_page == 0 && g_sub == 1) { label("PocketCat · Файл и запуск"); }
+    if (g_page == 1 && g_sub == 0) { label("PocketCat · Редактор"); }
+    if (g_page == 1 && g_sub == 1) { label("PocketCat · Аргументы"); }
+    if (g_page == 2) { label("PocketCat · Объекты"); }
+    if (g_page == 3) { label("PocketCat · Категории блоков"); }
+    if (g_page == 4) { label("PocketCat · Блоки"); }
+    if (g_page == 5 && g_sub == 0) { label("PocketCat · Переменные"); }
+    if (g_page == 5 && g_sub == 1) { label("PocketCat · Значения"); }
+    if (g_page == 6) { label("PocketCat · Игра"); }
+    ui_frame();
+    if (g_page == 0) { ui_projects(); }
+    if (g_page == 1) { ui_editor(); }
+    if (g_page == 2) { ui_objects(); }
+    if (g_page == 3) { ui_categories(); }
+    if (g_page == 4) { ui_blocks(); }
+    if (g_page == 5) { ui_variables(); }
+    if (g_page == 6) { ui_run(); }
+}

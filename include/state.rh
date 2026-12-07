@@ -1,0 +1,130 @@
+// PocketCat runtime state (Ran port of the Rust/Slint implementation).
+// Imported first so every later module can touch the globals.
+// Data model: fixed-capacity parallel [i64] arrays — Ran has no arrays of
+// strings or structs, so names are positional vocabulary (see util.rh).
+
+// --- capacity -------------------------------------------------------------
+// scenes: 6 slots · objects: 3 per scene (18 slots) · variables: 4 per scene
+// (24 slots) · bricks: 256 · program buffer: 256.
+
+// --- scenes ---------------------------------------------------------------
+let mut sc_e = [1, 1, 1, 0, 0, 0];
+
+// --- objects: current runtime state (18 slots, index = scene * 3 + pos) ---
+let mut ob_e = [1, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+let mut ob_x = [0, 0, 0, -60000, 70000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+let mut ob_y = [0, 0, 0, 0, 30000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+let mut ob_z = [
+    100, 100, 100, 100, 100, 100, 100, 100, 100,
+    100, 100, 100, 100, 100, 100, 100, 100, 100,
+];
+let mut ob_r = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+let mut ob_a = [
+    100, 100, 100, 100, 100, 100, 100, 100, 100,
+    100, 100, 100, 100, 100, 100, 100, 100, 100,
+];
+let mut ob_b = [
+    100, 100, 100, 100, 100, 100, 100, 100, 100,
+    100, 100, 100, 100, 100, 100, 100, 100, 100,
+];
+let mut ob_t = [
+    9554253, 9554253, 9554253, 9554253, 9554253, 9554253, 9554253, 9554253, 9554253,
+    9554253, 9554253, 9554253, 9554253, 9554253, 9554253, 9554253, 9554253, 9554253,
+];
+let mut ob_c = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+let mut ob_v = [
+    1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1,
+];
+let mut ob_l = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+let mut ob_w = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+let mut ob_q = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+// --- objects: definition copy restored by StartScene / Сброс -------------
+let mut ox0 = [0, 0, 0, -60000, 70000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+let mut oy0 = [0, 0, 0, 0, 30000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+let mut oz0 = [
+    100, 100, 100, 100, 100, 100, 100, 100, 100,
+    100, 100, 100, 100, 100, 100, 100, 100, 100,
+];
+let mut or0 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+let mut oa0 = [
+    100, 100, 100, 100, 100, 100, 100, 100, 100,
+    100, 100, 100, 100, 100, 100, 100, 100, 100,
+];
+let mut obb0 = [
+    100, 100, 100, 100, 100, 100, 100, 100, 100,
+    100, 100, 100, 100, 100, 100, 100, 100, 100,
+];
+let mut ot0 = [
+    9554253, 9554253, 9554253, 9554253, 9554253, 9554253, 9554253, 9554253, 9554253,
+    9554253, 9554253, 9554253, 9554253, 9554253, 9554253, 9554253, 9554253, 9554253,
+];
+let mut oc0 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+let mut ov0 = [
+    1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1,
+];
+
+// --- variables: per scene, index = scene * 4 + position -------------------
+let mut vr_e = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+let mut vr_v = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+// --- scene-local lists (one numeric list per scene, 16 cells) -------------
+let mut ar_n = [0, 0, 0, 0, 0, 0];
+let mut ar_v = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+];
+
+// --- bricks (demo project: Say on scene 0, Очки=0 on scene 1) -------------
+// kind: 0 setVar · 1 startScene · 2 resumeScene · 3 setX · 4 setY ·
+//       5 changeX · 6 changeY · 7 gravity · 8 bounce · 9 wait · 10 say ·
+//       11 pocketup (ctrl/act from the generated catalog).
+let mut br_k = alloc_array(256);
+let mut br_d = alloc_array(256);
+let mut br_t = alloc_array(256);
+let mut br_u = alloc_array(256);
+let mut br_v = alloc_array(256);
+let mut br_x = alloc_array(256);
+let mut br_s = alloc_array(256);
+let mut br_e = alloc_array(256);
+let mut br_c = alloc_array(256);
+let mut br_b = alloc_array(256);
+let mut g_brn = 2;
+let mut g_prog = alloc_array(256);
+
+// --- engine / ui state ----------------------------------------------------
+let mut g_inited = 0;
+let mut g_page = 0;
+let mut g_sub = 0;
+let mut g_scene = 0;
+let mut g_obj = 0;
+let mut g_cat = 0;
+let mut g_bpage = 0;
+let mut g_cpage = 0;
+let mut g_event = 0;
+let mut g_arg0 = 10;
+let mut g_arg1 = 20;
+let mut g_selvar = 0;
+let mut g_status = 0;
+let mut g_running = 0;
+let mut g_runscene = 0;
+let mut g_pending = -1;
+let mut g_pendingmode = 0;
+let mut g_step = 0;
+let mut g_grav = -9800;
+let mut g_cached = [0, 0, 0, 0, 0, 0];
+let mut g_moth = -1;
+let mut g_mend = -1;
+
+// sin(deg * 10) scaled by 1000 for integer trigonometry (36 slots of 10°).
+let mut t_sin = [
+    0, 174, 342, 500, 643, 766, 866, 940, 985, 1000, 985, 940,
+    866, 766, 643, 500, 342, 174, 0, -174, -342, -500, -643, -766,
+    -866, -940, -985, -1000, -985, -940, -866, -766, -643, -500, -342, -174,
+];

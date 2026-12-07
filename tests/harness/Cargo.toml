@@ -1,0 +1,10 @@
+[package]
+name = "pocketcat-harness"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+ran = { git = "https://github.com/ehekufa/ranlang", branch = "arena/a70b9628-ranlang" }
+
+[workspace]

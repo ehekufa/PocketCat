@@ -1,0 +1,5 @@
+# desktop save file created by the app
+PocketCat-project.json
+
+# Rust test harness
+tests/harness/target/

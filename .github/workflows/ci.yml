@@ -1,7 +1,8 @@
-name: Rust CI
+name: CI
 
 on:
   push:
+    branches: [main, "arena/**"]
   pull_request:
   workflow_dispatch:
 
@@ -9,30 +10,57 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Tests and compile check
+  check:
+    name: Ran check · lint · tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Install fontconfig development files
-        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - name: Checkout PocketCat
+        uses: actions/checkout@v5
+
+      - name: Checkout Ran compiler
+        uses: actions/checkout@v5
         with:
-          toolchain: stable
-      - name: Run tests
+          repository: ehekufa/ranlang
+          ref: arena/a70b9628-ranlang
+          path: ranlang
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ranlang/target
+          key: cargo-${{ runner.os }}-ranlang-${{ hashFiles('ranlang/Cargo.toml') }}
+
+      - name: Build Ran compiler
+        run: cargo build --release --manifest-path ranlang/Cargo.toml
+
+      - name: Generated catalog is up to date
+        run: python3 tools/gen_catalog.py --check
+
+      - name: Static lint (balance, arity, literal captions)
+        run: python3 tools/lint_rn.py
+
+      - name: rn check
+        run: ./ranlang/target/release/rn check main.rn
+
+      - name: rn run smoke test
         shell: bash
         run: |
-          set +e
-          cargo test 2>&1 | tee /tmp/cargo-test.log
-          result=${PIPESTATUS[0]}
-          { echo '### cargo test output'; echo '```text'; tail -n 180 /tmp/cargo-test.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          if [ "$result" -ne 0 ]; then echo "::error title=Rust test compiler output::$(tail -n 60 /tmp/cargo-test.log | tr '\n' ' ')"; fi
-          exit "$result"
-      - name: Check application
-        shell: bash
-        run: |
-          set +e
-          cargo check 2>&1 | tee /tmp/cargo-check.log
-          result=${PIPESTATUS[0]}
-          { echo '### cargo check output'; echo '```text'; tail -n 180 /tmp/cargo-check.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          exit "$result"
+          set -euo pipefail
+          ./ranlang/target/release/rn run main.rn | tee "$RUNNER_TEMP/rn-run.txt"
+          if grep -q "Ошибка:" "$RUNNER_TEMP/rn-run.txt"; then
+            echo "::error::rn run reported an error"
+            exit 1
+          fi
+          grep -q "Каталог: 243" "$RUNNER_TEMP/rn-run.txt"
+          grep -q "Нажми Играть!" "$RUNNER_TEMP/rn-run.txt"
+          grep -q "КНОПКА" "$RUNNER_TEMP/rn-run.txt"
+
+      - name: Integration tests (Ran C ABI click sequences)
+        working-directory: tests/harness
+        run: cargo test -- --test-threads=1

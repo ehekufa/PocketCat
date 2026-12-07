@@ -1,0 +1,177 @@
+// Project save/load: flat all-number JSON "PocketCat-project.json".
+// Ran's json module reads top-level keys only (no nested parsing), so the
+// save format is a flat map of string -> integer. A failed write or a
+// malformed file aborts the run before the state snapshot is stored, which
+// makes import transactional (the previous state rolls back).
+
+import "json";
+import "fs";
+
+fn pj_doc() -> str {
+    let mut doc = "{\"v\":2";
+    doc = doc + ",\"gs\":" + json_number(g_scene);
+    doc = doc + ",\"a0\":" + json_number(g_arg0);
+    doc = doc + ",\"a1\":" + json_number(g_arg1);
+    let mut s = 0;
+    while (s < 6) {
+        doc = doc + ",\"sc" + itoa(s) + "\":" + json_number(sc_e[s]);
+        s = s + 1;
+    }
+    let mut i = 0;
+    while (i < 18) {
+        let t = itoa(i);
+        doc = doc + ",\"xe" + t + "\":" + json_number(ob_e[i]);
+        doc = doc + ",\"xx" + t + "\":" + json_number(ob_x[i]);
+        doc = doc + ",\"xy" + t + "\":" + json_number(ob_y[i]);
+        doc = doc + ",\"xz" + t + "\":" + json_number(ob_z[i]);
+        doc = doc + ",\"xr" + t + "\":" + json_number(ob_r[i]);
+        doc = doc + ",\"xa" + t + "\":" + json_number(ob_a[i]);
+        doc = doc + ",\"xb" + t + "\":" + json_number(ob_b[i]);
+        doc = doc + ",\"xt" + t + "\":" + json_number(ob_t[i]);
+        doc = doc + ",\"xc" + t + "\":" + json_number(ob_c[i]);
+        doc = doc + ",\"xv" + t + "\":" + json_number(ob_v[i]);
+        doc = doc + ",\"xl" + t + "\":" + json_number(ob_l[i]);
+        doc = doc + ",\"gx" + t + "\":" + json_number(ox0[i]);
+        doc = doc + ",\"gy" + t + "\":" + json_number(oy0[i]);
+        doc = doc + ",\"gz" + t + "\":" + json_number(oz0[i]);
+        doc = doc + ",\"gr" + t + "\":" + json_number(or0[i]);
+        doc = doc + ",\"ga" + t + "\":" + json_number(oa0[i]);
+        doc = doc + ",\"gb" + t + "\":" + json_number(obb0[i]);
+        doc = doc + ",\"gt" + t + "\":" + json_number(ot0[i]);
+        doc = doc + ",\"gc" + t + "\":" + json_number(oc0[i]);
+        doc = doc + ",\"gv" + t + "\":" + json_number(ov0[i]);
+        i = i + 1;
+    }
+    i = 0;
+    while (i < 24) {
+        let t = itoa(i);
+        doc = doc + ",\"ve" + t + "\":" + json_number(vr_e[i]);
+        doc = doc + ",\"vv" + t + "\":" + json_number(vr_v[i]);
+        i = i + 1;
+    }
+    i = 0;
+    while (i < 6) {
+        doc = doc + ",\"an" + itoa(i) + "\":" + json_number(ar_n[i]);
+        i = i + 1;
+    }
+    i = 0;
+    while (i < 96) {
+        doc = doc + ",\"av" + itoa(i) + "\":" + json_number(ar_v[i]);
+        i = i + 1;
+    }
+    doc = doc + ",\"bn\":" + json_number(g_brn);
+    i = 0;
+    while (i < g_brn) {
+        let t = itoa(i);
+        doc = doc + ",\"bk" + t + "\":" + json_number(br_k[i]);
+        doc = doc + ",\"bd" + t + "\":" + json_number(br_d[i]);
+        doc = doc + ",\"bt" + t + "\":" + json_number(br_t[i]);
+        doc = doc + ",\"bu" + t + "\":" + json_number(br_u[i]);
+        doc = doc + ",\"bv" + t + "\":" + json_number(br_v[i]);
+        doc = doc + ",\"bx" + t + "\":" + json_number(br_x[i]);
+        doc = doc + ",\"bs" + t + "\":" + json_number(br_s[i]);
+        doc = doc + ",\"be" + t + "\":" + json_number(br_e[i]);
+        doc = doc + ",\"bc" + t + "\":" + json_number(br_c[i]);
+        doc = doc + ",\"bb" + t + "\":" + json_number(br_b[i]);
+        i = i + 1;
+    }
+    doc = doc + "}";
+    return doc;
+}
+
+fn pj_get(doc: str, key: str, fallback: i64) -> i64 {
+    if (json_has(doc, key)) { return json_get_i64(doc, key); }
+    return fallback;
+}
+
+// 0 ok · 1 file missing · 2 bad file
+fn pj_load() -> i64 {
+    if (!file_exists("PocketCat-project.json")) { return 1; }
+    let doc = read_file("PocketCat-project.json");
+    if (!json_has(doc, "v")) { return 2; }
+    if (json_get_i64(doc, "v") != 2) { return 2; }
+    g_scene = iclamp(pj_get(doc, "gs", 0), 0, 5);
+    g_arg0 = pj_get(doc, "a0", 10);
+    g_arg1 = pj_get(doc, "a1", 20);
+    let mut s = 0;
+    while (s < 6) {
+        sc_e[s] = iclamp(pj_get(doc, "sc" + itoa(s), 0), 0, 1);
+        s = s + 1;
+    }
+    let mut i = 0;
+    while (i < 18) {
+        let t = itoa(i);
+        ob_e[i] = iclamp(pj_get(doc, "xe" + t, 0), 0, 1);
+        ob_x[i] = pj_get(doc, "xx" + t, 0);
+        ob_y[i] = pj_get(doc, "xy" + t, 0);
+        ob_z[i] = iclamp(pj_get(doc, "xz" + t, 100), 10, 400);
+        ob_r[i] = pj_get(doc, "xr" + t, 0);
+        ob_a[i] = iclamp(pj_get(doc, "xa" + t, 100), 0, 100);
+        ob_b[i] = iclamp(pj_get(doc, "xb" + t, 100), 0, 400);
+        ob_t[i] = pj_get(doc, "xt" + t, 9554253);
+        ob_c[i] = iclamp(pj_get(doc, "xc" + t, 0), 0, 5);
+        ob_v[i] = iclamp(pj_get(doc, "xv" + t, 1), 0, 1);
+        ob_l[i] = iclamp(pj_get(doc, "xl" + t, 0), 0, 1);
+        ob_w[i] = 0;
+        ob_q[i] = 0;
+        ox0[i] = pj_get(doc, "gx" + t, 0);
+        oy0[i] = pj_get(doc, "gy" + t, 0);
+        oz0[i] = iclamp(pj_get(doc, "gz" + t, 100), 10, 400);
+        or0[i] = pj_get(doc, "gr" + t, 0);
+        oa0[i] = iclamp(pj_get(doc, "ga" + t, 100), 0, 100);
+        obb0[i] = iclamp(pj_get(doc, "gb" + t, 100), 0, 400);
+        ot0[i] = pj_get(doc, "gt" + t, 9554253);
+        oc0[i] = iclamp(pj_get(doc, "gc" + t, 0), 0, 5);
+        ov0[i] = iclamp(pj_get(doc, "gv" + t, 1), 0, 1);
+        i = i + 1;
+    }
+    i = 0;
+    while (i < 24) {
+        let t = itoa(i);
+        vr_e[i] = iclamp(pj_get(doc, "ve" + t, 0), 0, 1);
+        vr_v[i] = pj_get(doc, "vv" + t, 0);
+        i = i + 1;
+    }
+    i = 0;
+    while (i < 6) {
+        ar_n[i] = iclamp(pj_get(doc, "an" + itoa(i), 0), 0, 16);
+        i = i + 1;
+    }
+    i = 0;
+    while (i < 96) {
+        ar_v[i] = pj_get(doc, "av" + itoa(i), 0);
+        i = i + 1;
+    }
+    g_brn = iclamp(pj_get(doc, "bn", 0), 0, 256);
+    i = 0;
+    while (i < g_brn) {
+        let t = itoa(i);
+        br_k[i] = iclamp(pj_get(doc, "bk" + t, 0), 0, 11);
+        br_d[i] = iclamp(pj_get(doc, "bd" + t, 0), 0, 15);
+        br_t[i] = iclamp(pj_get(doc, "bt" + t, 0), 0, 60);
+        br_u[i] = pj_get(doc, "bu" + t, 0);
+        br_v[i] = pj_get(doc, "bv" + t, 0);
+        br_x[i] = iclamp(pj_get(doc, "bx" + t, 0), 0, 15);
+        br_s[i] = iclamp(pj_get(doc, "bs" + t, 0), 0, 5);
+        br_e[i] = iclamp(pj_get(doc, "be" + t, 0), 0, 3);
+        br_c[i] = iclamp(pj_get(doc, "bc" + t, 0), -1, 13);
+        br_b[i] = pj_get(doc, "bb" + t, -1);
+        i = i + 1;
+    }
+    // open the first existing scene and run its start scripts
+    let mut first = -1;
+    i = 0;
+    while (i < 6) {
+        if (sc_e[i] == 1 && first < 0) { first = i; }
+        i = i + 1;
+    }
+    if (first < 0) {
+        sc_e[0] = 1;
+        first = 0;
+    }
+    g_runscene = first;
+    g_cached[first] = 0;
+    eng_reset(first);
+    eng_run_event(first, 0);
+    return 0;
+}

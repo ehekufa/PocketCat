@@ -1,0 +1,583 @@
+// Engine: bricks, control flow, physics (integer port of src/scene.rs).
+// Coordinates are stored in milli-units (Rust used f32 world units);
+// velocities in milli-units/second, gravity in milli-units/s².
+
+import "time";
+
+// ---- demo project bootstrap (state.rh arrays start zeroed) ---------------
+fn eng_init_demo() {
+    br_k[0] = 10;
+    br_x[0] = 1;
+    br_s[0] = 0;
+    br_e[0] = 0;
+    br_k[1] = 0;
+    br_x[1] = 0;
+    br_u[1] = 0;
+    br_s[1] = 1;
+    br_e[1] = 0;
+}
+
+// ---- conditions ----------------------------------------------------------
+fn eng_cond(bi: i64) -> bool {
+    let left = br_u[bi];
+    let right = br_v[bi];
+    let op = br_x[bi];
+    if (op == 1) { return left <= right; }
+    if (op == 2) { return left > right; }
+    if (op == 3) { return left >= right; }
+    if (op == 4) { return left == right; }
+    if (op == 5) { return left != right; }
+    return left < right;
+}
+
+// ---- block matching (port of matching_end / matching_if) ------------------
+fn eng_matching_end(start: i64, to: i64, opening: i64, closing: i64) -> i64 {
+    let mut nesting = 0;
+    let mut i = start + 1;
+    while (i < to) {
+        let bi = g_prog[i];
+        if (br_k[bi] == 11) {
+            let d = br_d[bi];
+            if (d == opening) {
+                nesting = nesting + 1;
+            } else if (d == closing) {
+                if (nesting == 0) { return i; }
+                nesting = nesting - 1;
+            }
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn eng_matching_if(start: i64, to: i64) {
+    g_moth = -1;
+    g_mend = to - 1;
+    let mut nesting = 0;
+    let mut i = start + 1;
+    while (i < to) {
+        let bi = g_prog[i];
+        if (br_k[bi] == 11) {
+            let d = br_d[bi];
+            if (d == 7 || d == 8) {
+                nesting = nesting + 1;
+            } else if (d == 10) {
+                if (nesting == 0) { g_mend = i; return; }
+                nesting = nesting - 1;
+            } else if (d == 9 && nesting == 0 && g_moth < 0) {
+                g_moth = i;
+            }
+        }
+        i = i + 1;
+    }
+}
+
+// ---- one brick ------------------------------------------------------------
+fn eng_act(bi: i64) {
+    let a = br_t[bi];
+    let sc = g_runscene;
+
+    if (a == 50) {
+        let mut last = -1;
+        let mut p = 0;
+        while (p < 3) {
+            let i = sc * 3 + p;
+            if (ob_e[i] == 1 && ob_l[i] == 1) { last = i; }
+            p = p + 1;
+        }
+        if (last >= 0) { ob_e[last] = 0; }
+        return;
+    }
+    if (a == 51) {
+        let mut p = 0;
+        while (p < 3) {
+            let i = sc * 3 + p;
+            if (ob_e[i] == 1 && ob_l[i] == 1) { ob_e[i] = 0; }
+            p = p + 1;
+        }
+        return;
+    }
+    if (a == 52 || a == 53) {
+        let mut p = 0;
+        while (p < 3) {
+            let src = sc * 3 + p;
+            if (ob_e[src] == 1 && ob_l[src] == 0) {
+                let mut q = 0;
+                let mut dst = -1;
+                while (q < 3) {
+                    let cand = sc * 3 + q;
+                    if (ob_e[cand] == 0 && dst < 0) { dst = cand; }
+                    q = q + 1;
+                }
+                if (dst >= 0) {
+                    ob_e[dst] = 1;
+                    ob_x[dst] = ob_x[src];
+                    ob_y[dst] = ob_y[src];
+                    ob_z[dst] = ob_z[src];
+                    ob_r[dst] = ob_r[src];
+                    ob_a[dst] = ob_a[src];
+                    ob_b[dst] = ob_b[src];
+                    ob_t[dst] = ob_t[src];
+                    ob_c[dst] = ob_c[src];
+                    ob_v[dst] = ob_v[src];
+                    ob_w[dst] = ob_w[src];
+                    ob_q[dst] = ob_q[src];
+                    ob_l[dst] = 1;
+                    ox0[dst] = ox0[src];
+                    oy0[dst] = oy0[src];
+                    oz0[dst] = oz0[src];
+                    or0[dst] = or0[src];
+                    oa0[dst] = oa0[src];
+                    obb0[dst] = obb0[src];
+                    ot0[dst] = ot0[src];
+                    oc0[dst] = oc0[src];
+                    ov0[dst] = ov0[src];
+                }
+            }
+            p = p + 1;
+        }
+        return;
+    }
+
+    if (a == 40 || a == 41 || a == 42) {
+        let slot = sc * 4 + imod(br_x[bi], 4);
+        vr_e[slot] = 1;
+        vr_v[slot] = br_u[bi];
+        return;
+    }
+    if (a == 43) {
+        let slot = sc * 4 + imod(br_x[bi], 4);
+        vr_e[slot] = 0;
+        vr_v[slot] = 0;
+        return;
+    }
+    if (a == 44) {
+        let slot = sc * 4 + imod(br_x[bi], 4);
+        vr_e[slot] = 1;
+        vr_v[slot] = imod(now_ms(), br_u[bi]);
+        return;
+    }
+
+    if (a == 45) {
+        let n = ar_n[sc];
+        if (n < 16) {
+            ar_v[sc * 16 + n] = br_u[bi];
+            ar_n[sc] = n + 1;
+        }
+        return;
+    }
+    if (a == 46) {
+        let n = ar_n[sc];
+        if (n > 0) {
+            let pos = imod(br_v[bi], n);
+            let mut i = pos;
+            while (i + 1 < n) {
+                ar_v[sc * 16 + i] = ar_v[sc * 16 + i + 1];
+                i = i + 1;
+            }
+            ar_n[sc] = n - 1;
+        }
+        return;
+    }
+    if (a == 47) {
+        ar_n[sc] = 0;
+        return;
+    }
+    if (a == 48) {
+        let n = ar_n[sc];
+        if (n < 16) {
+            let pos = imod(br_v[bi], n + 1);
+            let mut i = n;
+            while (i > pos) {
+                ar_v[sc * 16 + i] = ar_v[sc * 16 + i - 1];
+                i = i - 1;
+            }
+            ar_v[sc * 16 + pos] = br_u[bi];
+            ar_n[sc] = n + 1;
+        }
+        return;
+    }
+    if (a == 49) {
+        let n = ar_n[sc];
+        if (n > 0) { ar_v[sc * 16 + imod(br_v[bi], n)] = br_u[bi]; }
+        return;
+    }
+
+    if (a == 12 || a == 13) {
+        g_grav = br_u[bi] * 1000;
+        return;
+    }
+
+    let mut p = 0;
+    while (p < 3) {
+        let i = sc * 3 + p;
+        if (ob_e[i] == 1) {
+            if (a == 1) { ob_x[i] = br_u[bi] * 1000; ob_y[i] = br_v[bi] * 1000; }
+            if (a == 2) { ob_x[i] = br_u[bi] * 1000; }
+            if (a == 3) { ob_y[i] = br_u[bi] * 1000; }
+            if (a == 4) { ob_x[i] = ob_x[i] + br_u[bi] * 1000; }
+            if (a == 5) { ob_y[i] = ob_y[i] + br_u[bi] * 1000; }
+            if (a == 6) {
+                let k36 = imod(ob_r[i], 360);
+                let seg = imod(k36 + 5, 360) / 10;
+                let sn = t_sin[seg];
+                let cs = t_sin[imod(seg + 9, 36)];
+                ob_x[i] = ob_x[i] + sn * br_u[bi];
+                ob_y[i] = ob_y[i] - cs * br_u[bi];
+            }
+            if (a == 7) { ob_w[i] = br_u[bi] * 1000; ob_q[i] = br_v[bi] * 1000; }
+            if (a == 8) { ob_w[i] = br_u[bi] * 1000; }
+            if (a == 9 || a == 10) { ob_q[i] = br_u[bi] * 1000; }
+            if (a == 11) { ob_w[i] = br_u[bi] * 1000; ob_q[i] = br_v[bi] * 1000; }
+            if (a == 20) { ob_z[i] = iclamp(br_u[bi], 10, 400); }
+            if (a == 21) { ob_z[i] = iclamp(ob_z[i] + br_u[bi], 10, 400); }
+            if (a == 22) { ob_a[i] = iclamp(br_u[bi], 0, 100); }
+            if (a == 23) { ob_a[i] = iclamp(ob_a[i] + br_u[bi], 0, 100); }
+            if (a == 24) { ob_b[i] = iclamp(br_u[bi], 0, 400); }
+            if (a == 25) { ob_b[i] = iclamp(ob_b[i] + br_u[bi], 0, 400); }
+            if (a == 26 || a == 27) { ob_t[i] = hue_to_rgb(br_u[bi]); }
+            if (a == 28) { ob_r[i] = br_u[bi]; }
+            if (a == 29) { ob_r[i] = ob_r[i] - br_u[bi]; }
+            if (a == 30) { ob_r[i] = ob_r[i] + br_u[bi]; }
+            if (a == 31) { ob_r[i] = ob_r[i] - 1; }
+            if (a == 32) { ob_r[i] = ob_r[i] + 1; }
+            if (a == 33) { ob_c[i] = iclamp(ob_c[i] + 1, 0, 5); }
+            if (a == 34) { ob_c[i] = iclamp(ob_c[i] - 1, 0, 5); }
+            if (a == 35) { ob_v[i] = 0; }
+            if (a == 36) { ob_v[i] = 1; }
+        }
+        p = p + 1;
+    }
+}
+
+fn hue_to_rgb(hue: i64) -> i64 {
+    let h = imod(hue, 360);
+    let seg = h / 60;
+    let frac = h - seg * 60;
+    let mut x = frac * 255 / 60;
+    if (seg - (seg / 2) * 2 == 1) { x = 255 - x; }
+    let mut rr = 0;
+    let mut gg = 0;
+    let mut bb = 0;
+    match seg {
+        0 => { rr = 255; gg = x; bb = 0; }
+        1 => { rr = x; gg = 255; bb = 0; }
+        2 => { rr = 0; gg = 255; bb = x; }
+        3 => { rr = 0; gg = x; bb = 255; }
+        4 => { rr = x; gg = 0; bb = 255; }
+        _ => { rr = 255; gg = 0; bb = x; }
+    }
+    return rr * 65536 + gg * 256 + bb;
+}
+
+fn eng_apply(bi: i64) {
+    let k = br_k[bi];
+    if (k == 11) {
+        eng_act(bi);
+        return;
+    }
+    if (k == 0) {
+        let slot = g_runscene * 4 + imod(br_x[bi], 4);
+        vr_e[slot] = 1;
+        vr_v[slot] = br_u[bi];
+        return;
+    }
+    if (k == 1) { g_pending = iclamp(br_x[bi], 0, 5); g_pendingmode = 0; return; }
+    if (k == 2) { g_pending = iclamp(br_x[bi], 0, 5); g_pendingmode = 1; return; }
+    if (k == 3 || k == 4 || k == 5 || k == 6 || k == 8) {
+        let mut p = 0;
+        while (p < 3) {
+            let i = g_runscene * 3 + p;
+            if (ob_e[i] == 1) {
+                if (k == 3) { ob_x[i] = br_u[bi] * 1000; }
+                if (k == 4) { ob_y[i] = br_u[bi] * 1000; }
+                if (k == 5) { ob_x[i] = ob_x[i] + br_u[bi] * 1000; }
+                if (k == 6) { ob_y[i] = ob_y[i] + br_u[bi] * 1000; }
+                if (k == 8) { ob_q[i] = if_abs(ob_q[i]); }
+            }
+            p = p + 1;
+        }
+        return;
+    }
+    if (k == 7) { g_grav = br_u[bi] * 1000; return; }
+    if (k == 9) { return; }
+    if (k == 10) { print(say_text(br_x[bi])); return; }
+}
+
+fn if_abs(v: i64) -> i64 {
+    if (v < 0) { return 0 - v; }
+    return v;
+}
+
+// ---- program execution ----------------------------------------------------
+fn eng_exec(from: i64, to: i64, depth: i64) {
+    if (depth > 16) { return; }
+    let mut pc = from;
+    let mut budget = 10000;
+    while (pc < to && budget > 0) {
+        budget = budget - 1;
+        let bi = g_prog[pc];
+        let k = br_k[bi];
+        let d = br_d[bi];
+        if (k == 11 && d >= 1 && d <= 8) {
+            if (d == 7 || d == 8) {
+                eng_matching_if(pc, to);
+                let end = g_mend;
+                let otherwise = g_moth;
+                if (eng_cond(bi)) {
+                    if (otherwise >= 0) {
+                        eng_exec(pc + 1, otherwise, depth + 1);
+                    } else {
+                        eng_exec(pc + 1, end, depth + 1);
+                    }
+                } else {
+                    if (otherwise >= 0) { eng_exec(otherwise + 1, end, depth + 1); }
+                }
+                pc = end + 1;
+            } else {
+                let mut closing = 11;
+                if (d == 2) { closing = 13; }
+                if (d == 3) { closing = 14; }
+                if (d == 4) { closing = 12; }
+                if (d == 6) { closing = 15; }
+                let end = eng_matching_end(pc, to, d, closing);
+                if (end >= 0) {
+                    if (d == 1 || d == 2 || d == 3) {
+                        let mut n = br_u[bi];
+                        if (n < 0) { n = 0; }
+                        if (n > 1000) { n = 1000; }
+                        let mut it = 0;
+                        while (it < n) {
+                            eng_exec(pc + 1, end, depth + 1);
+                            it = it + 1;
+                        }
+                    } else if (d == 4) {
+                        let mut it = 0;
+                        while (it < 64) {
+                            eng_exec(pc + 1, end, depth + 1);
+                            it = it + 1;
+                        }
+                    } else if (d == 5) {
+                        if (eng_cond(bi)) {
+                            let mut it = 0;
+                            while (it < 64) {
+                                eng_exec(pc + 1, end, depth + 1);
+                                it = it + 1;
+                            }
+                        }
+                    } else if (d == 6) {
+                        if (eng_cond(bi)) { eng_exec(pc + 1, end, depth + 1); }
+                    }
+                    pc = end + 1;
+                } else {
+                    eng_apply(bi);
+                    pc = pc + 1;
+                }
+            }
+        } else {
+            eng_apply(bi);
+            pc = pc + 1;
+        }
+    }
+}
+
+fn eng_run_event(sc: i64, ev: i64) {
+    let mut len = 0;
+    let mut i = 0;
+    while (i < g_brn) {
+        if (br_s[i] == sc && br_e[i] == ev) {
+            g_prog[len] = i;
+            len = len + 1;
+        }
+        i = i + 1;
+    }
+    if (len > 0) { eng_exec(0, len, 0); }
+}
+
+// ---- scenes ---------------------------------------------------------------
+fn eng_reset(sc: i64) {
+    let mut p = 0;
+    while (p < 3) {
+        let idx = sc * 3 + p;
+        if (ob_l[idx] == 1) {
+            ob_e[idx] = 0;
+        } else if (ob_e[idx] == 1) {
+            ob_x[idx] = ox0[idx];
+            ob_y[idx] = oy0[idx];
+            ob_z[idx] = oz0[idx];
+            ob_r[idx] = or0[idx];
+            ob_a[idx] = oa0[idx];
+            ob_b[idx] = obb0[idx];
+            ob_t[idx] = ot0[idx];
+            ob_c[idx] = oc0[idx];
+            ob_v[idx] = ov0[idx];
+            ob_w[idx] = 0;
+            ob_q[idx] = 0;
+        }
+        p = p + 1;
+    }
+    p = 0;
+    while (p < 4) {
+        vr_e[sc * 4 + p] = 0;
+        vr_v[sc * 4 + p] = 0;
+        p = p + 1;
+    }
+    ar_n[sc] = 0;
+}
+
+fn eng_transition(sc: i64, mode: i64) {
+    let from = g_runscene;
+    if (from != sc) {
+        if (mode == 0) { g_cached[from] = 0; } else { g_cached[from] = 1; }
+    }
+    if (mode == 0) {
+        g_cached[sc] = 0;
+        eng_reset(sc);
+        g_runscene = sc;
+        g_pending = -1;
+        g_pendingmode = 0;
+        eng_run_event(sc, 0);
+        return;
+    }
+    if (g_cached[sc] == 1) {
+        g_cached[sc] = 0;
+        g_runscene = sc;
+        g_pending = -1;
+        g_pendingmode = 1;
+        eng_run_event(sc, 1);
+    } else {
+        g_cached[sc] = 0;
+        eng_reset(sc);
+        g_runscene = sc;
+        g_pending = -1;
+        g_pendingmode = 0;
+        eng_run_event(sc, 0);
+    }
+}
+
+fn eng_open(sc: i64) {
+    if (sc == g_runscene) { return; }
+    eng_transition(sc, 1);
+}
+
+fn eng_tick() {
+    if (g_running == 0) { return; }
+    let sc = g_runscene;
+    let mut p = 0;
+    while (p < 3) {
+        let idx = sc * 3 + p;
+        if (ob_e[idx] == 1 && ob_l[idx] == 0 && ob_v[idx] == 1) {
+            ob_q[idx] = ob_q[idx] + g_grav * 16 / 1000;
+            ob_y[idx] = ob_y[idx] + ob_q[idx] * 16 / 1000;
+            ob_x[idx] = ob_x[idx] + ob_w[idx] * 16 / 1000;
+            if (ob_x[idx] > 240000) { ob_x[idx] = 240000; ob_w[idx] = 0 - ob_w[idx]; }
+            if (ob_x[idx] < -240000) { ob_x[idx] = -240000; ob_w[idx] = 0 - ob_w[idx]; }
+            if (ob_y[idx] > 135000) { ob_y[idx] = 135000; ob_q[idx] = 0 - ob_q[idx]; }
+            if (ob_y[idx] < -135000) { ob_y[idx] = -135000; ob_q[idx] = 0 - ob_q[idx]; }
+        }
+        p = p + 1;
+    }
+    eng_run_event(sc, 3);
+    if (g_pending >= 0) {
+        let target = g_pending;
+        let m = g_pendingmode;
+        g_pending = -1;
+        eng_transition(target, m);
+    }
+}
+
+// ---- editing --------------------------------------------------------------
+fn eng_end_for(d: i64) -> i64 {
+    if (d == 2) { return 13; }
+    if (d == 3) { return 14; }
+    if (d == 4) { return 12; }
+    if (d == 6) { return 15; }
+    if (d == 7) { return 10; }
+    if (d == 8) { return 10; }
+    if (d == 5) { return 11; }
+    return 11;
+}
+
+// Append a brick before the trailing run of auto-inserted end markers so
+// newly added blocks land inside the innermost open control structure.
+fn eng_add_br(sc: i64, ev: i64, k: i64, d: i64, t: i64, u: i64, v: i64, x: i64, b: i64, c: i64) {
+    let mut extra = 0;
+    if (k == 11 && d >= 1 && d <= 8) { extra = 1; }
+    if (g_brn + 1 + extra > 256) { g_status = 14; return; }
+    let mut pos = g_brn;
+    while (pos > 0) {
+        let prev = pos - 1;
+        if (br_k[prev] == 11 && br_d[prev] >= 10 && br_d[prev] <= 15) {
+            pos = prev;
+        } else {
+            break;
+        }
+    }
+    let step = 1 + extra;
+    let mut i = g_brn - 1;
+    while (i >= pos) {
+        br_k[i + step] = br_k[i];
+        br_d[i + step] = br_d[i];
+        br_t[i + step] = br_t[i];
+        br_u[i + step] = br_u[i];
+        br_v[i + step] = br_v[i];
+        br_x[i + step] = br_x[i];
+        br_s[i + step] = br_s[i];
+        br_e[i + step] = br_e[i];
+        br_c[i + step] = br_c[i];
+        br_b[i + step] = br_b[i];
+        i = i - 1;
+    }
+    br_k[pos] = k;
+    br_d[pos] = d;
+    br_t[pos] = t;
+    br_u[pos] = u;
+    br_v[pos] = v;
+    br_x[pos] = x;
+    br_s[pos] = sc;
+    br_e[pos] = ev;
+    br_c[pos] = c;
+    br_b[pos] = b;
+    if (extra == 1) {
+        br_k[pos + 1] = 11;
+        br_d[pos + 1] = eng_end_for(d);
+        br_t[pos + 1] = 0;
+        br_u[pos + 1] = 0;
+        br_v[pos + 1] = 0;
+        br_x[pos + 1] = 0;
+        br_s[pos + 1] = sc;
+        br_e[pos + 1] = ev;
+        br_c[pos + 1] = c;
+        br_b[pos + 1] = -1;
+    }
+    g_brn = g_brn + step;
+}
+
+// Add the catalog block with index `idx` to the current scene/event.
+// Returns 1 when the UI must re-emit (page/event changed).
+fn eng_add_catalog(idx: i64) -> i64 {
+    let cat = block_cat(idx);
+    if (cat == 1) {
+        let bid = block_id(idx);
+        if (bid == "start") {
+            g_event = 0;
+            g_page = 1;
+            g_status = 17;
+            return 1;
+        }
+        if (bid == "touchObject" || bid == "touchScreen" || bid == "onTouchObject" || bid == "onTouchScreen") {
+            g_event = 2;
+            g_page = 1;
+            g_status = 17;
+            return 1;
+        }
+    }
+    let ctrl = block_ctrl(idx);
+    let act = block_act(idx);
+    let mut x = 0;
+    if (act == 40 || act == 41 || act == 42 || act == 43 || act == 44) { x = imod(g_arg1, 4); }
+    eng_add_br(g_scene, g_event, 11, ctrl, act, g_arg0, g_arg1, x, idx, cat);
+    g_page = 1;
+    g_status = 2;
+    return 1;
+}
