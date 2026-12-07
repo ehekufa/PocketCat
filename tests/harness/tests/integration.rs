@@ -136,7 +136,7 @@ fn add_scene_and_object() {
     assert!(out.contains("Объекты сцены"), "{out:.400}");
     let out = run(&src, Some("p2add"));
     assert!(out.contains("Объект создан"), "{out:.400}");
-    assert!(out.contains("Игрок"), "{out:.400}");
+    assert!(out.contains("Звезда"), "{out:.400}");
     let out = run(&src, Some("p2cost"));
     assert!(out.contains("костюм 1"), "{out:.400}");
 }

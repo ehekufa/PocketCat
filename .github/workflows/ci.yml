@@ -74,7 +74,7 @@ jobs:
           cargo test -- --test-threads=1 --nocapture > "$RUNNER_TEMP/harness.log" 2>&1 || result=$?
           cat "$RUNNER_TEMP/harness.log"
           if [ "$result" -ne 0 ]; then
-            grep -E "panicked|assertion|left:|right:|failures:" "$RUNNER_TEMP/harness.log" | head -n 20 | while IFS= read -r line; do
+            grep -E -A1 "panicked|Ошибка:" "$RUNNER_TEMP/harness.log" | head -n 30 | while IFS= read -r line; do
               enc="${line//'%'/'%25'}"
               enc="${enc//$'\r'/'%0D'}"
               enc="${enc//$'\n'/'%0A'}"
