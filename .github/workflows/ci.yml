@@ -70,8 +70,8 @@ jobs:
         working-directory: tests/harness
         run: |
           set -uo pipefail
-          cargo test -- --test-threads=1 --nocapture > "$RUNNER_TEMP/harness.log" 2>&1
-          result=$?
+          result=0
+          cargo test -- --test-threads=1 --nocapture > "$RUNNER_TEMP/harness.log" 2>&1 || result=$?
           cat "$RUNNER_TEMP/harness.log"
           if [ "$result" -ne 0 ]; then
             tail -n 50 "$RUNNER_TEMP/harness.log" | while IFS= read -r line; do
