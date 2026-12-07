@@ -61,7 +61,11 @@ jobs:
           grep -q "Нажми Играть!" "$RUNNER_TEMP/rn-run.txt"
           grep -q "КНОПКА" "$RUNNER_TEMP/rn-run.txt"
 
-      - name: Integration tests (Ran C ABI click sequences)
+      - name: Compile harness
+        working-directory: tests/harness
+        run: cargo test --no-run
+
+      - name: Run harness tests
         shell: bash
         working-directory: tests/harness
         run: |
@@ -78,3 +82,12 @@ jobs:
             done
             exit "$result"
           fi
+
+      - name: Upload harness log
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: harness-log
+          path: ${{ runner.temp }}/harness.log
+          if-no-files-found: ignore
+          retention-days: 7
