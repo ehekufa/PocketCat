@@ -74,11 +74,11 @@ jobs:
           cargo test -- --test-threads=1 --nocapture > "$RUNNER_TEMP/harness.log" 2>&1 || result=$?
           cat "$RUNNER_TEMP/harness.log"
           if [ "$result" -ne 0 ]; then
-            tail -n 50 "$RUNNER_TEMP/harness.log" | while IFS= read -r line; do
+            grep -E "panicked|assertion|left:|right:|failures:" "$RUNNER_TEMP/harness.log" | head -n 20 | while IFS= read -r line; do
               enc="${line//'%'/'%25'}"
               enc="${enc//$'\r'/'%0D'}"
               enc="${enc//$'\n'/'%0A'}"
-              echo "::error title=pocketcat harness::$enc"
+              echo "::error title=harness panic::$enc"
             done
             exit "$result"
           fi
