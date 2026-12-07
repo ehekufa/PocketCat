@@ -414,10 +414,12 @@ fn main() {
     }
     let p0 = g_page;
     let sub0 = g_sub;
-    let cp0 = g_cpage;
-    let bp0 = g_bpage;
     emit_state();
-    if (g_page != p0 || g_sub != sub0 || g_cpage != cp0 || g_bpage != bp0) {
+    // Re-emit only when the screen identity changed (page/sub). Button ids
+    // are unique across screens, so the second pass cannot re-fire a click;
+    // in-page state (cpage/bpage) must NOT trigger a re-emit — button() is
+    // pure (event == id) and would fire the same id twice in one run.
+    if (g_page != p0 || g_sub != sub0) {
         emit_state();
     }
     if (g_running == 1) {

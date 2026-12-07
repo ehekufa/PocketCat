@@ -97,6 +97,7 @@ fn add_block_appears_in_script_listing() {
     let _ = run(&src, None);
     let _ = run(&src, Some("p0s0"));
     let _ = run(&src, Some("p1blocks"));
+    let _ = run(&src, Some("p3next")); // physics lives on category page 2
     let _ = run(&src, Some("p3cat3"));
     let out = run(&src, Some("p4b49"));
     assert!(out.contains("Блок добавлен"), "DIAG {}", diag(&out));
