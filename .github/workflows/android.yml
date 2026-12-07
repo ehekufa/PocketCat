@@ -73,6 +73,30 @@ jobs:
           unzip -l "$apk" | grep -q "main.rn"
           unzip -l "$apk" | grep -q "test/capsule_shooter.rn"
 
+      - name: APK diagnostics
+        shell: bash
+        run: |
+          set +e
+          set -uo pipefail
+          apk="ranlang/app/build/outputs/apk/debug/app-debug.apk"
+          BT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/35.0.0"
+          echo "::notice title=APK size::$(du -h "$apk" | cut -f1) ($(stat -c %s "$apk") bytes)"
+          if [ -x "$BT/aapt" ]; then
+            "$BT/aapt" dump badging "$apk" 2>/dev/null | grep -E "^(package:|sdkVersion:|targetSdkVersion:|native-code:|application-label:)" | while IFS= read -r line; do
+              echo "::notice title=APK badging::$line"
+            done
+          else
+            echo "::notice title=APK badging::aapt not found at $BT"
+          fi
+          unzip -l "$apk" | grep -E "lib/" | while IFS= read -r line; do
+            echo "::notice title=APK native::$line"
+          done
+          if [ -x "$BT/apksigner" ]; then
+            "$BT/apksigner" verify --print-certs "$apk" 2>/dev/null | sed -n '1,4p' | while IFS= read -r line; do
+              echo "::notice title=APK signature::$line"
+            done
+          fi
+
       - name: Upload APK
         uses: actions/upload-artifact@v6
         with:
