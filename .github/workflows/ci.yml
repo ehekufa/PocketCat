@@ -62,5 +62,19 @@ jobs:
           grep -q "КНОПКА" "$RUNNER_TEMP/rn-run.txt"
 
       - name: Integration tests (Ran C ABI click sequences)
+        shell: bash
         working-directory: tests/harness
-        run: cargo test -- --test-threads=1
+        run: |
+          set -uo pipefail
+          cargo test -- --test-threads=1 --nocapture > "$RUNNER_TEMP/harness.log" 2>&1
+          result=$?
+          cat "$RUNNER_TEMP/harness.log"
+          if [ "$result" -ne 0 ]; then
+            tail -n 50 "$RUNNER_TEMP/harness.log" | while IFS= read -r line; do
+              enc="${line//'%'/'%25'}"
+              enc="${enc//$'\r'/'%0D'}"
+              enc="${enc//$'\n'/'%0A'}"
+              echo "::error title=pocketcat harness::$enc"
+            done
+            exit "$result"
+          fi
