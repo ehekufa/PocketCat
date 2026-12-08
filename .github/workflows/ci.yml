@@ -86,6 +86,9 @@ jobs:
           echo "raylib-build" > "$RUNNER_TEMP/pcstep"
           cmake --build build/raylib --parallel
 
+      - name: Embed font
+        run: python3 tools/embed_font.py assets/font.ttf tools/font_data.c
+
       - name: Build PocketCat desktop
         run: |
           echo "pc-build" > "$RUNNER_TEMP/pcstep"

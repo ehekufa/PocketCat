@@ -1,0 +1,28 @@
+plugins {
+    id 'com.android.application'
+}
+
+layout.buildDirectory.set(file(providers.gradleProperty("pocketcatBuildDir").get()))
+
+android {
+    namespace 'dev.ran.pocketcat'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'dev.ran.pocketcat'
+        minSdk 23
+        targetSdk 35
+        versionCode 66
+        versionName 'v66'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    sourceSets.main.jniLibs.srcDir file(providers.gradleProperty('pocketcatLibs').get())
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += ['**/libpocketcat.so']
+        }
+    }
+}

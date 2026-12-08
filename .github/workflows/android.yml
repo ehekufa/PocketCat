@@ -1,10 +1,8 @@
 name: Android APK
 
-# The APK packaging migrates to Ran 1.0.1 (singularity emit-c + NDK + a
-# Cloudline-style Gradle host with the Java HUD). Until that lands the
-# workflow is manual-only; releases stay available under Releases.
-
 on:
+  push:
+    branches: [main, "arena/**"]
   workflow_dispatch:
 
 permissions:
@@ -12,10 +10,47 @@ permissions:
 
 jobs:
   apk:
-    name: PocketCat APK (migration pending)
+    name: Build PocketCat APK
     runs-on: ubuntu-latest
     steps:
-      - name: Notice
+      - name: Checkout PocketCat
+        uses: actions/checkout@v7
+
+      - name: Checkout Ran 1.0.1
+        uses: actions/checkout@v7
+        with:
+          repository: ehekufa/ranlang
+          ref: 1.0.1
+          path: ranlang
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Bootstrap Singularity
+        run: ./ranlang/singularity bootstrap
+
+      - name: Package APK
         run: |
-          echo "Ran 1.0.1 packaging migration in progress."
-          echo "Use the previous APK from Releases until this job builds again."
+          bash tools/package-pocketcat-android.sh \
+            ./ranlang/build/singularity-sdk \
+            ./pocketcat-debug.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: pocketcat-debug-apk
+          path: pocketcat-debug.apk
