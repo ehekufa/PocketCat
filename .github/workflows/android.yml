@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   apk:
@@ -15,17 +15,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout PocketCat
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Checkout Ran compiler
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           repository: ehekufa/ranlang
           ref: arena/a70b9628-ranlang
           path: ranlang
 
       - name: Set up Java
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
@@ -42,7 +42,7 @@ jobs:
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.9'
 
@@ -91,14 +91,48 @@ jobs:
           unzip -l "$apk" | grep -E "lib/" | while IFS= read -r line; do
             echo "::notice title=APK native::$line"
           done
+          for f in AndroidManifest.xml classes.dex resources.arsc lib/arm64-v8a/libran.so; do
+            if unzip -l "$apk" | grep -q "$f"; then
+              echo "::notice title=APK entry::OK $f"
+            else
+              echo "::notice title=APK entry::MISSING $f"
+            fi
+          done
           if [ -x "$BT/apksigner" ]; then
-            "$BT/apksigner" verify --print-certs "$apk" 2>/dev/null | sed -n '1,4p' | while IFS= read -r line; do
+            sig=$("$BT/apksigner" verify --verbose --print-certs "$apk" 2>&1)
+            rc=$?
+            echo "::notice title=APK apksigner rc::$rc"
+            echo "$sig" | sed -n '1,8p' | while IFS= read -r line; do
               echo "::notice title=APK signature::$line"
             done
           fi
+          if [ -x "$BT/zipalign" ]; then
+            "$BT/zipalign" -c -v 4 "$apk" >/dev/null 2>&1
+            echo "::notice title=APK zipalign rc::$?"
+          fi
+
+      - name: Publish APK to Releases
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="ranlang/app/build/outputs/apk/debug/app-debug.apk"
+          tag="apk-v${{ github.run_number }}"
+          out="pocketcat-debug-v${{ github.run_number }}.apk"
+          cp "$apk" "$out"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload --clobber "$tag" "$out" --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$tag" "$out" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "PocketCat debug APK · ${{ github.run_number }}" \
+              --notes "Сборка ${GITHUB_REF_NAME} (run ${{ github.run_number }}). Скачайте .apk на телефон и откройте файл — устанавливается напрямую, без zip."
+          fi
 
       - name: Upload APK
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: pocketcat-debug-apk
           path: ranlang/app/build/outputs/apk/debug/app-debug.apk
