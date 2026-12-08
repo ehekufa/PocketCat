@@ -81,7 +81,8 @@ jobs:
         run: |
           echo "raylib-configure" > "$RUNNER_TEMP/pcstep"
           cmake -S ranlang/third_party/raylib -B build/raylib \
-            -DCMAKE_BUILD_TYPE=Release -DBUILD_EXAMPLES=OFF
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_EXAMPLES=OFF \
+            -DBUILD_SHARED_LIBS=ON
           echo "raylib-build" > "$RUNNER_TEMP/pcstep"
           cmake --build build/raylib --parallel
 
@@ -96,7 +97,7 @@ jobs:
             --c-include tools \
             --c-include include \
             --c-include ranlang/third_party/raylib/src \
-            --link-search build/raylib/src \
+            --link-search build/raylib/raylib \
             --link-lib raylib \
             --link-arg -lX11 --link-arg -lXrandr --link-arg -lXinerama \
             --link-arg -lXcursor --link-arg -lGL --link-arg -lpthread \
@@ -111,7 +112,8 @@ jobs:
       - name: Run GUI smoke (xvfb)
         run: |
           echo "gui-smoke" > "$RUNNER_TEMP/pcstep"
-          PC_SMOKE=1 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./pocketcat
+          LD_LIBRARY_PATH=build/raylib/raylib PC_SMOKE=1 LIBGL_ALWAYS_SOFTWARE=1 \
+            xvfb-run -a ./pocketcat
 
       - name: Report failed step
         if: failure()
