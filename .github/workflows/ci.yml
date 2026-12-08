@@ -69,6 +69,7 @@ jobs:
 
       - name: Install desktop dependencies
         run: |
+          echo "apt" > "$RUNNER_TEMP/pcstep"
           sudo apt-get update
           sudo apt-get install -y libgl1-mesa-dev libx11-dev libxrandr-dev \
             libxinerama-dev libxcursor-dev libxi-dev xvfb xauth
@@ -78,12 +79,15 @@ jobs:
 
       - name: Build raylib
         run: |
+          echo "raylib-configure" > "$RUNNER_TEMP/pcstep"
           cmake -S ranlang/third_party/raylib -B build/raylib \
             -DCMAKE_BUILD_TYPE=Release -DBUILD_EXAMPLES=OFF
+          echo "raylib-build" > "$RUNNER_TEMP/pcstep"
           cmake --build build/raylib --parallel
 
       - name: Build PocketCat desktop
         run: |
+          echo "pc-build" > "$RUNNER_TEMP/pcstep"
           ./ranlang/build/singularity-sdk/bin/singularity build main.rn \
             -o pocketcat \
             --c-source tools/bridge.c \
@@ -94,8 +98,13 @@ jobs:
             --link-search build/raylib/src \
             --link-lib raylib \
             --link-arg -lX11 --link-arg -lXrandr --link-arg -lXinerama \
-            --link-arg -lXcursor --link-arg -lpthread --link-arg -ldl \
-            --link-arg -lm
+            --link-arg -lXcursor --link-arg -lGL --link-arg -lpthread \
+            --link-arg -ldl --link-arg -lm
 
       - name: Run GUI smoke (xvfb)
+          echo "gui-smoke" > "$RUNNER_TEMP/pcstep"
         run: PC_SMOKE=1 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./pocketcat
+
+      - name: Report failed step
+        if: failure()
+        run: echo "::error::desktop job failed at step: $(cat "$RUNNER_TEMP/pcstep" 2>/dev/null || echo unknown)"
