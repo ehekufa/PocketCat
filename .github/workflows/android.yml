@@ -80,35 +80,33 @@ jobs:
           set -uo pipefail
           apk="ranlang/app/build/outputs/apk/debug/app-debug.apk"
           BT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/35.0.0"
-          echo "::notice title=APK size::$(du -h "$apk" | cut -f1) ($(stat -c %s "$apk") bytes)"
-          if [ -x "$BT/aapt" ]; then
-            "$BT/aapt" dump badging "$apk" 2>/dev/null | grep -E "^(package:|sdkVersion:|targetSdkVersion:|native-code:|application-label:)" | while IFS= read -r line; do
-              echo "::notice title=APK badging::$line"
-            done
-          else
-            echo "::notice title=APK badging::aapt not found at $BT"
-          fi
-          unzip -l "$apk" | grep -E "lib/" | while IFS= read -r line; do
-            echo "::notice title=APK native::$line"
+          bad=""
+          [ -x "$BT/aapt" ] && bad="$("$BT/aapt" dump badging "$apk" 2>/dev/null)"
+          pkg="$(printf '%s\n' "$bad" | grep -m1 '^package:')"
+          sdk="$(printf '%s\n' "$bad" | grep -m1 '^sdkVersion:')"
+          tgt="$(printf '%s\n' "$bad" | grep -m1 '^targetSdkVersion:')"
+          lbl="$(printf '%s\n' "$bad" | grep -m1 '^application-label:')"
+          echo "::notice title=APK meta::$(du -h "$apk" | cut -f1) ($(stat -c %s "$apk") bytes) | $pkg | $sdk | $tgt | $lbl"
+          nat="$(printf '%s\n' "$bad" | grep -m1 '^native-code:')"
+          libs="$(unzip -l "$apk" | grep -oE 'lib/[^ ]+' | tr '\n' ' ')"
+          echo "::notice title=APK native::${nat:-no badging} | $libs"
+          entries=""
+          for f in AndroidManifest.xml classes.dex resources.arsc; do
+            if unzip -l "$apk" | grep -q "$f"; then entries="$entries OK:$f"; else entries="$entries MISSING:$f"; fi
           done
-          for f in AndroidManifest.xml classes.dex resources.arsc lib/arm64-v8a/libran.so; do
-            if unzip -l "$apk" | grep -q "$f"; then
-              echo "::notice title=APK entry::OK $f"
-            else
-              echo "::notice title=APK entry::MISSING $f"
-            fi
-          done
+          echo "::notice title=APK entries::$entries"
           if [ -x "$BT/apksigner" ]; then
-            sig=$("$BT/apksigner" verify --verbose --print-certs "$apk" 2>&1)
+            sig="$("$BT/apksigner" verify --verbose --print-certs "$apk" 2>&1)"
             rc=$?
-            echo "::notice title=APK apksigner rc::$rc"
-            echo "$sig" | sed -n '1,8p' | while IFS= read -r line; do
-              echo "::notice title=APK signature::$line"
-            done
+            cert="$(printf '%s\n' "$sig" | grep -m1 'DN:')"
+            first="$(printf '%s\n' "$sig" | head -n 1)"
+            echo "::notice title=APK signature::rc=$rc | $first | $cert"
+          else
+            echo "::notice title=APK signature::apksigner not found"
           fi
           if [ -x "$BT/zipalign" ]; then
             "$BT/zipalign" -c -v 4 "$apk" >/dev/null 2>&1
-            echo "::notice title=APK zipalign rc::$?"
+            echo "::notice title=APK zipalign::rc=$?"
           fi
 
       - name: Publish APK to Releases
