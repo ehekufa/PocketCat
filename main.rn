@@ -1,16 +1,19 @@
-// PocketCat — visual block-based game constructor (Ran port).
-// Two-phase emission: phase 1 emits the current screen and handles clicks;
-// when a click navigates we re-emit the new screen in the same run (click
-// ids are unique per page, so the second pass cannot double-fire). Every
-// screen keeps at most 6 buttons: worst case 6 stale + 6 fresh = 12 rows,
-// the Android host's hard limit.
+// PocketCat — .rn core for Ran 1.0.1 (singularity AOT, narrow C ABI).
+//
+// The pixel-canvas UI is gone with the VM: the interface now lives in the
+// native HUD (Cloudline-style Java layer, display resolution, no images).
+// This file owns the data model — an action dispatcher (act) fed by the
+// host event queue, the engine loop on a 33 ms clock, display-slot pushes
+// for the HUD, and the CI smoke output.
 
 import "include/state.rh";
 import "include/util.rh";
 import "include/catalog.rh";
 import "include/engine.rh";
 import "include/project.rh";
-import "include/ui.rh";
+import "include/bridge.rh";
+
+import "time";
 
 fn block_pages(c: i64) -> i64 {
     return (cat_size(c) + 2) / 3;
@@ -37,398 +40,312 @@ fn obj_count(sc: i64) -> i64 {
 }
 
 // ---------------------------------------------------------------------------
-// Screen emission (button ids are literals, unique per page)
+// Action dispatcher — kinds are shared with the native bridge (bridge.rh).
+// Every handler returns the status code it left in g_status; UI navigation
+// is the HUD's business, so only data transitions happen here.
 // ---------------------------------------------------------------------------
-fn emit_state() {
-    // ---- projects -------------------------------------------------------
-    if (g_page == 0 && g_sub == 0) {
-        if (button("p0s0", "1 · Меню")) {
-            g_scene = 0; eng_open(0); g_page = 1; g_status = 1; return;
-        }
-        if (button("p0s1", "2 · Режимы")) {
-            g_scene = 1; eng_open(1); g_page = 1; g_status = 1; return;
-        }
-        if (button("p0s2", "3 · Плохая")) {
-            g_scene = 2; eng_open(2); g_page = 1; g_status = 1; return;
-        }
-        if (button("p0s3", "4 · Сцена")) {
-            if (sc_e[3] == 1) { g_scene = 3; eng_open(3); g_page = 1; g_status = 1; return; }
+fn act(kind: i64, a: i64, b: i64) -> i64 {
+    // 1 OPEN_SCENE(a) — select and open an existing scene
+    if (kind == 1) {
+        if (a < 0 || a > 5 || sc_e[a] == 0) {
             g_status = 14;
+            return 14;
         }
-        if (button("p0add", "＋ Новая сцена")) {
-            let mut s = 0;
-            let mut found = -1;
-            while (s < 6) {
-                if (sc_e[s] == 0 && found < 0) { found = s; }
-                s = s + 1;
-            }
-            if (found < 0) {
-                g_status = 14;
-            } else {
-                sc_e[found] = 1;
-                let idx = found * 3;
-                ob_e[idx] = 1;
-                ob_x[idx] = 0;
-                ob_y[idx] = 0;
-                ob_z[idx] = 100;
-                ob_r[idx] = 0;
-                ob_a[idx] = 100;
-                ob_b[idx] = 100;
-                ob_t[idx] = 9554253;
-                ob_c[idx] = 0;
-                ob_v[idx] = 1;
-                ob_l[idx] = 0;
-                ob_w[idx] = 0;
-                ob_q[idx] = 0;
-                ox0[idx] = 0;
-                oy0[idx] = 0;
-                oz0[idx] = 100;
-                or0[idx] = 0;
-                oa0[idx] = 100;
-                obb0[idx] = 100;
-                ot0[idx] = 9554253;
-                oc0[idx] = 0;
-                ov0[idx] = 1;
-                g_status = 13;
-            }
-        }
-        if (button("p0more", "Ещё »")) { g_sub = 1; return; }
+        g_scene = a;
+        eng_open(a);
+        g_status = 1;
+        return 1;
     }
 
-    // ---- projects · more (scenes 5-6 + file/run actions) -----------------
-    if (g_page == 0 && g_sub == 1) {
-        if (button("p0back", "« Назад")) { g_sub = 0; return; }
-        if (button("p0s4", "5 · Сцена")) {
-            if (sc_e[4] == 1) { g_scene = 4; eng_open(4); g_page = 1; g_status = 1; return; }
-            g_status = 14;
-        }
-        if (button("p0s5", "6 · Сцена")) {
-            if (sc_e[5] == 1) { g_scene = 5; eng_open(5); g_page = 1; g_status = 1; return; }
-            g_status = 14;
-        }
-        if (button("p0play", "Играть")) {
-            g_running = 1; g_page = 6; g_status = 10; return;
-        }
-        if (button("p0save", "Сохранить")) {
-            if (write_file("PocketCat-project.json", pj_doc())) { g_status = 6; }
-            else { g_status = 8; }
-        }
-        if (button("p0load", "Загрузить")) {
-            let r = pj_load();
-            if (r == 0) { g_status = 7; }
-            if (r == 1) { g_status = 9; }
-            if (r == 2) { g_status = 19; }
-        }
-    }
-
-    // ---- editor ---------------------------------------------------------
-    if (g_page == 1 && g_sub == 0) {
-        if (button("p1back", "« Проекты")) { g_page = 0; g_sub = 0; return; }
-        if (button("p1play", "Играть")) {
-            g_running = 1; g_page = 6; g_status = 10; return;
-        }
-        if (button("p1blocks", "Блоки")) { g_page = 3; g_cpage = 0; return; }
-        if (button("p1objs", "Объекты")) { g_page = 2; return; }
-        if (button("p1vars", "Переменные")) { g_page = 5; return; }
-        if (button("p1more", "Ещё »")) { g_sub = 1; return; }
-    }
-
-    // ---- editor · more --------------------------------------------------
-    if (g_page == 1 && g_sub == 1) {
-        if (button("p1back2", "« Назад")) { g_sub = 0; return; }
-        if (button("p1a0p", "Арг0 +")) {
-            g_arg0 = iclamp(g_arg0 + 5, -999, 9999); g_status = 16;
-        }
-        if (button("p1a0m", "Арг0 −")) {
-            g_arg0 = iclamp(g_arg0 - 5, -999, 9999); g_status = 16;
-        }
-        if (button("p1a1p", "Арг1 +")) {
-            g_arg1 = iclamp(g_arg1 + 5, -999, 9999); g_status = 16;
-        }
-        if (button("p1a1m", "Арг1 −")) {
-            g_arg1 = iclamp(g_arg1 - 5, -999, 9999); g_status = 16;
-        }
-        if (button("p1del", "Удалить объект")) {
-            if (obj_count(g_scene) <= 1) {
-                g_status = 15;
-            } else {
-                let idx = g_scene * 3 + g_obj;
-                ob_e[idx] = 0;
-                let mut p = 0;
-                while (p < 3) {
-                    if (ob_e[g_scene * 3 + p] == 1) { g_obj = p; }
-                    p = p + 1;
-                }
-                g_status = 4;
-            }
-        }
-    }
-
-    // ---- objects --------------------------------------------------------
-    if (g_page == 2) {
-        if (button("p2back", "« Редактор")) { g_page = 1; return; }
-        if (button("p2o0", "Котик")) { g_obj = 0; }
-        if (button("p2o1", "Звезда")) { g_obj = 1; }
-        if (button("p2o2", "Игрок")) { g_obj = 2; }
-        if (button("p2add", "＋ Объект")) {
-            let mut p = 0;
-            let mut found = -1;
-            while (p < 3) {
-                if (ob_e[g_scene * 3 + p] == 0 && found < 0) { found = p; }
-                p = p + 1;
-            }
-            if (found < 0) {
-                g_status = 14;
-            } else {
-                let idx = g_scene * 3 + found;
-                ob_e[idx] = 1;
-                ob_x[idx] = 0;
-                ob_y[idx] = 0;
-                ob_z[idx] = 100;
-                ob_r[idx] = 0;
-                ob_a[idx] = 100;
-                ob_b[idx] = 100;
-                ob_t[idx] = 9554253;
-                ob_c[idx] = 0;
-                ob_v[idx] = 1;
-                ob_l[idx] = 0;
-                ob_w[idx] = 0;
-                ob_q[idx] = 0;
-                ox0[idx] = 0;
-                oy0[idx] = 0;
-                oz0[idx] = 100;
-                or0[idx] = 0;
-                oa0[idx] = 100;
-                obb0[idx] = 100;
-                ot0[idx] = 9554253;
-                oc0[idx] = 0;
-                ov0[idx] = 1;
-                g_obj = found;
-                g_status = 3;
-            }
-        }
-        if (button("p2cost", "Костюм ↻")) {
-            let idx = g_scene * 3 + g_obj;
-            if (ob_e[idx] == 0) {
-                g_status = 14;
-            } else {
-                let next = iclamp(ob_c[idx] + 1, 0, 5);
-                ob_c[idx] = next;
-                oc0[idx] = next;
-                g_status = 0;
-            }
-        }
-    }
-
-    // ---- categories -----------------------------------------------------
-    if (g_page == 3) {
-        if (button("p3back", "« Блоки")) { g_page = 1; return; }
-        if (emit_cat_buttons() == 1) { return; }
-        if (button("p3prev", "‹")) {
-            g_cpage = iclamp(g_cpage - 1, 0, cat_pages() - 1);
-            return;
-        }
-        if (button("p3next", "›")) {
-            g_cpage = iclamp(g_cpage + 1, 0, cat_pages() - 1);
-            return;
-        }
-    }
-
-    // ---- blocks ---------------------------------------------------------
-    if (g_page == 4) {
-        if (button("p4back", "« Категории")) { g_page = 3; return; }
-        if (emit_block_buttons() == 1) { return; }
-        if (button("p4prev", "‹")) {
-            g_bpage = iclamp(g_bpage - 1, 0, block_pages(g_cat) - 1);
-            return;
-        }
-        if (button("p4next", "›")) {
-            g_bpage = iclamp(g_bpage + 1, 0, block_pages(g_cat) - 1);
-            return;
-        }
-    }
-
-    // ---- variables ------------------------------------------------------
-    if (g_page == 5 && g_sub == 0) {
-        if (button("p5back", "« Редактор")) { g_page = 1; return; }
-        if (button("p5v0", "Очки")) { g_selvar = 0; }
-        if (button("p5v1", "Монеты")) { g_selvar = 1; }
-        if (button("p5v2", "Время")) { g_selvar = 2; }
-        if (button("p5add", "＋ Переменная")) {
-            let mut p = 0;
-            let mut found = -1;
-            while (p < 4) {
-                if (vr_e[g_scene * 4 + p] == 0 && found < 0) { found = p; }
-                p = p + 1;
-            }
-            if (found < 0) {
-                g_status = 14;
-            } else {
-                vr_e[g_scene * 4 + found] = 1;
-                vr_v[g_scene * 4 + found] = 0;
-                g_selvar = found;
-                g_status = 5;
-            }
-        }
-        if (button("p5more", "Ещё »")) { g_sub = 1; return; }
-    }
-
-    if (g_page == 5 && g_sub == 1) {
-        if (button("p5back2", "« Назад")) { g_sub = 0; return; }
-        if (button("p5v3", "Счёт")) { g_selvar = 3; }
-        if (button("p5vp", "Зн +")) {
-            let idx = g_scene * 4 + g_selvar;
-            if (vr_e[idx] == 1) { vr_v[idx] = iclamp(vr_v[idx] + 5, -999999, 999999); }
-            g_status = 16;
-        }
-        if (button("p5vm", "Зн −")) {
-            let idx = g_scene * 4 + g_selvar;
-            if (vr_e[idx] == 1) { vr_v[idx] = iclamp(vr_v[idx] - 5, -999999, 999999); }
-            g_status = 16;
-        }
-        if (button("p5show", "Показать")) {
-            vr_e[g_scene * 4 + g_selvar] = 1;
-        }
-        if (button("p5hide", "Скрыть")) {
-            vr_e[g_scene * 4 + g_selvar] = 0;
-        }
-    }
-
-    // ---- run ------------------------------------------------------------
-    if (g_page == 6) {
-        if (button("p6stop", "Стоп")) {
-            g_running = 0; g_page = 1; g_status = 11; return;
-        }
-        if (button("p6reset", "Сброс")) {
-            eng_transition(g_runscene, 0);
-            g_status = 12;
-        }
-        if (button("p6step", "Шаг")) { g_step = 1; }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Status line / listings (text only reaches the user through print + label)
-// ---------------------------------------------------------------------------
-fn render_info() {
-    let st = status_text(g_status);
-    if (st != "") { print(st); }
-
-    if (g_page == 0 && g_sub == 0) {
-        print("Сцен: " + itoa(sc_count()) + " · Каталог: " + itoa(block_count())
-            + " блоков в " + itoa(cat_count()) + " категориях");
+    // 2 NEW_SCENE — allocate a free scene slot with one default object
+    if (kind == 2) {
         let mut s = 0;
+        let mut found = -1;
         while (s < 6) {
-            if (sc_e[s] == 1) {
-                print("Сцена " + itoa(s + 1) + ": " + scene_name(s)
-                    + " · объектов " + itoa(obj_count(s)));
-            }
+            if (sc_e[s] == 0 && found < 0) { found = s; }
             s = s + 1;
         }
-    }
-    if (g_page == 0 && g_sub == 1) {
-        print("Аргументы блоков: " + itoa(g_arg0) + " , " + itoa(g_arg1));
-        print("Файл проекта: PocketCat-project.json");
-    }
-    if (g_page == 1) {
-        print("Сцена: " + scene_name(g_scene) + " · событие: " + event_name(g_event)
-            + " · объектов: " + itoa(obj_count(g_scene)));
-        print("Сценарий (событие " + event_name(g_event) + "):");
-        let mut shown = 0;
-        let mut i = 0;
-        while (i < g_brn) {
-            if (br_s[i] == g_scene && br_e[i] == g_event) {
-                print("  " + brick_line(i));
-                shown = shown + 1;
-            }
-            i = i + 1;
+        if (found < 0) {
+            g_status = 14;
+            return 14;
         }
-        if (shown == 0) { print("  (пусто — добавьте блок через «Блоки»)"); }
+        sc_e[found] = 1;
+        let idx = found * 3;
+        ob_e[idx] = 1;
+        ob_x[idx] = 0;
+        ob_y[idx] = 0;
+        ob_z[idx] = 100;
+        ob_r[idx] = 0;
+        ob_a[idx] = 100;
+        ob_b[idx] = 100;
+        ob_t[idx] = 9554253;
+        ob_c[idx] = 0;
+        ob_v[idx] = 1;
+        ob_l[idx] = 0;
+        ob_w[idx] = 0;
+        ob_q[idx] = 0;
+        ox0[idx] = 0;
+        oy0[idx] = 0;
+        oz0[idx] = 100;
+        or0[idx] = 0;
+        oa0[idx] = 100;
+        obb0[idx] = 100;
+        ot0[idx] = 9554253;
+        oc0[idx] = 0;
+        ov0[idx] = 1;
+        g_status = 13;
+        return 13;
     }
-    if (g_page == 2) {
-        print("Объекты сцены " + scene_name(g_scene) + ":");
+
+    // 3 PLAY — start ticking the running scene
+    if (kind == 3) {
+        g_running = 1;
+        g_status = 10;
+        return 10;
+    }
+
+    // 4 SAVE / 5 LOAD
+    if (kind == 4) {
+        if (pj_save()) { g_status = 6; } else { g_status = 8; }
+        return g_status;
+    }
+    if (kind == 5) {
+        let r = pj_load();
+        if (r == 0) { g_status = 7; }
+        if (r == 1) { g_status = 9; }
+        if (r == 2) { g_status = 19; }
+        return g_status;
+    }
+
+    // 6 ARG0(a=delta) / 7 ARG1(a=delta)
+    if (kind == 6) {
+        g_arg0 = iclamp(g_arg0 + a, -999, 9999);
+        g_status = 16;
+        return 16;
+    }
+    if (kind == 7) {
+        g_arg1 = iclamp(g_arg1 + a, -999, 9999);
+        g_status = 16;
+        return 16;
+    }
+
+    // 8 DEL_OBJ(a=pos) — never drop the last object of the scene
+    if (kind == 8) {
+        if (obj_count(g_scene) <= 1) {
+            g_status = 15;
+            return 15;
+        }
+        if (a < 0 || a > 2) {
+            g_status = 14;
+            return 14;
+        }
+        ob_e[g_scene * 3 + a] = 0;
+        g_status = 4;
+        return 4;
+    }
+
+    // 9 ADD_OBJ — first free position of the edited scene
+    if (kind == 9) {
         let mut p = 0;
+        let mut found = -1;
         while (p < 3) {
-            let idx = g_scene * 3 + p;
-            if (ob_e[idx] == 1) {
-                let mut mark = "  ";
-                if (p == g_obj) { mark = "▶ "; }
-                print(mark + obj_name(p) + " · X " + itoa(ob_x[idx] / 1000)
-                    + " Y " + itoa(ob_y[idx] / 1000)
-                    + " · размер " + itoa(ob_z[idx]) + "%"
-                    + " · костюм " + itoa(ob_c[idx]));
-            }
+            if (ob_e[g_scene * 3 + p] == 0 && found < 0) { found = p; }
             p = p + 1;
         }
-    }
-    if (g_page == 3) {
-        print("Категории " + itoa(g_cpage + 1) + "/" + itoa(cat_pages()) + ":");
-        let mut k = 0;
-        while (k < 3) {
-            let idx = g_cpage * 3 + k;
-            if (idx < cat_count()) {
-                print("  " + itoa(idx + 1) + ". " + cat_title(idx)
-                    + " (" + itoa(cat_size(idx)) + ")");
-            }
-            k = k + 1;
+        if (found < 0) {
+            g_status = 14;
+            return 14;
         }
+        let idx = g_scene * 3 + found;
+        ob_e[idx] = 1;
+        ob_x[idx] = 0;
+        ob_y[idx] = 0;
+        ob_z[idx] = 100;
+        ob_r[idx] = 0;
+        ob_a[idx] = 100;
+        ob_b[idx] = 100;
+        ob_t[idx] = 9554253;
+        ob_c[idx] = 0;
+        ob_v[idx] = 1;
+        ob_l[idx] = 0;
+        ob_w[idx] = 0;
+        ob_q[idx] = 0;
+        ox0[idx] = 0;
+        oy0[idx] = 0;
+        oz0[idx] = 100;
+        or0[idx] = 0;
+        oa0[idx] = 100;
+        obb0[idx] = 100;
+        ot0[idx] = 9554253;
+        oc0[idx] = 0;
+        ov0[idx] = 1;
+        g_status = 3;
+        return 3;
     }
-    if (g_page == 4) {
-        print("Категория: " + cat_title(g_cat) + " · страница "
-            + itoa(g_bpage + 1) + "/" + itoa(block_pages(g_cat)));
-        print("Аргументы: " + itoa(g_arg0) + " , " + itoa(g_arg1));
-        let mut k = 0;
-        while (k < 3) {
-            let local = g_bpage * 3 + k;
-            if (local < cat_size(g_cat)) {
-                print("  " + block_title(cat_first(g_cat) + local));
-            }
-            k = k + 1;
+
+    // 10 COSTUME(a=pos) — cycle the object's costume 0..5
+    if (kind == 10) {
+        if (a < 0 || a > 2) {
+            g_status = 14;
+            return 14;
         }
+        let idx = g_scene * 3 + a;
+        if (ob_e[idx] == 0) {
+            g_status = 14;
+            return 14;
+        }
+        let next = iclamp(ob_c[idx] + 1, 0, 5);
+        ob_c[idx] = next;
+        oc0[idx] = next;
+        g_status = 0;
+        return 0;
     }
-    if (g_page == 5) {
-        print("Переменные сцены " + scene_name(g_scene) + ":");
+
+    // 11 ADD_BLOCK(a=catalog index) — engine decides add vs event-select
+    // and sets g_status itself (its own return value is the legacy
+    // "re-emit" flag, not a status code).
+    if (kind == 11) {
+        let reemit = eng_add_catalog(a);
+        return g_status;
+    }
+
+    // 12 VAR_ADD — first free variable slot of the edited scene
+    if (kind == 12) {
         let mut p = 0;
+        let mut found = -1;
         while (p < 4) {
-            let idx = g_scene * 4 + p;
-            if (vr_e[idx] == 1) {
-                let mut mark = "  ";
-                if (p == g_selvar) { mark = "▶ "; }
-                print(mark + var_name(p) + " = " + itoa(vr_v[idx]));
-            }
+            if (vr_e[g_scene * 4 + p] == 0 && found < 0) { found = p; }
             p = p + 1;
         }
+        if (found < 0) {
+            g_status = 14;
+            return 14;
+        }
+        vr_e[g_scene * 4 + found] = 1;
+        vr_v[g_scene * 4 + found] = 0;
+        g_status = 5;
+        return 5;
     }
-    if (g_page == 6) {
-        let mut mode = "пауза";
-        if (g_running == 1) { mode = "идёт"; }
-        print("Игра · " + scene_name(g_runscene) + " · " + mode);
+
+    // 13 VAR_DELTA(a=pos, b=delta)
+    if (kind == 13) {
+        if (a < 0 || a > 3) {
+            g_status = 14;
+            return 14;
+        }
+        let idx = g_scene * 4 + a;
+        if (vr_e[idx] == 1) {
+            vr_v[idx] = iclamp(vr_v[idx] + b, -999999, 999999);
+        }
+        g_status = 16;
+        return 16;
     }
+
+    // 14 VAR_SHOW(a=pos) / 15 VAR_HIDE(a=pos)
+    if (kind == 14) {
+        if (a >= 0 && a < 4) { vr_e[g_scene * 4 + a] = 1; }
+        return g_status;
+    }
+    if (kind == 15) {
+        if (a >= 0 && a < 4) { vr_e[g_scene * 4 + a] = 0; }
+        return g_status;
+    }
+
+    // 16 STOP / 17 RESET / 18 STEP
+    if (kind == 16) {
+        g_running = 0;
+        g_status = 11;
+        return 11;
+    }
+    if (kind == 17) {
+        eng_transition(g_runscene, 0);
+        g_status = 12;
+        return 12;
+    }
+    if (kind == 18) {
+        g_step = 1;
+        return g_status;
+    }
+
+    // 19 SET_EVENT(a) — which event's brick list the HUD displays
+    if (kind == 19) {
+        g_event = iclamp(a, 0, 3);
+        g_status = 17;
+        return 17;
+    }
+
+    // 20 TOUCH(a=x, b=y) — stage tap; engine dispatch is reserved
+    if (kind == 20) {
+        return g_status;
+    }
+
+    return g_status;
 }
 
+// ---------------------------------------------------------------------------
+// Entry point: smoke output first (CI greps it), then the host loop.
+// The desktop stub answers -1 from the first poll and the loop exits; the
+// Android bridge returns 0 forever, so the core keeps running until the
+// process dies.
+// ---------------------------------------------------------------------------
 fn main() {
     if (g_inited == 0) {
         g_inited = 1;
         eng_init_demo();
         eng_transition(0, 0);
     }
-    let p0 = g_page;
-    let sub0 = g_sub;
-    emit_state();
-    // Re-emit only when the screen identity changed (page/sub). Button ids
-    // are unique across screens, so the second pass cannot re-fire a click;
-    // in-page state (cpage/bpage) must NOT trigger a re-emit — button() is
-    // pure (event == id) and would fire the same id twice in one run.
-    if (g_page != p0 || g_sub != sub0) {
-        emit_state();
+
+    // --- CI smoke ---------------------------------------------------------
+    // Ran 1.0.1 has no string concatenation: dynamic text is printed as
+    // separate static/number lines, and the HUD owns all user-facing text.
+    print("PocketCat core");
+    print("Каталог:");
+    print(block_count());
+    print("категорий:");
+    print(cat_count());
+    print("Сцен:");
+    print(sc_count());
+    print("Объектов сцене 1:");
+    print(obj_count(0));
+    if (pj_save()) {
+        print("Сохранение: OK");
+        let r = pj_load();
+        if (r == 0) { print("Загрузка: OK"); }
+        else {
+            print("Загрузка: Ошибка");
+            print(r);
+        }
+    } else {
+        print("Сохранение: Ошибка");
     }
-    if (g_running == 1) {
-        let t = tick();
-        if (t || g_step == 1) {
+    let st = act(11, 28, 0);
+    print(status_text(st));
+    print("Блоков:");
+    print(g_brn);
+    pk_flush();
+
+    // --- host loop --------------------------------------------------------
+    let mut k = unsafe { pk_poll_kind() };
+    let mut last = now_ms();
+    while (k != -1) {
+        if (k > 0) {
+            let a = unsafe { pk_poll_a() };
+            let b = unsafe { pk_poll_b() };
+            act(k, a, b);
+        }
+        if (g_running == 1) {
+            if (elapsed_ms(last) >= 33) {
+                last = now_ms();
+                eng_tick();
+            }
+        }
+        if (g_step == 1) {
             g_step = 0;
             eng_tick();
         }
+        pk_flush();
+        let rest = unsafe { pk_sleep_ms(16) };
+        k = unsafe { pk_poll_kind() };
     }
-    ui_render();
-    render_info();
+    pk_flush();
 }

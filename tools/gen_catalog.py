@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Generate include/catalog.rh from ui/block-catalog.json.
 
-The Ran language keeps button captions and labels as compile-time string
-literals and has no arrays of strings, so the Pocket Up palette is lowered
-into generated lookup functions (match on i64 -> str) plus one guarded
-button() call site per block/category.
+The Pocket Up palette is lowered into generated lookup functions
+(match on i64 -> str / i64). UI-side labels live in the native HUD
+(PocketCatCatalog.java, emitted by the same JSON); the .rn core only
+needs the engine mappings (ctrl/act) and index arithmetic.
 
 Usage:
     python3 tools/gen_catalog.py            # write include/catalog.rh
@@ -153,7 +153,7 @@ def generate() -> str:
     parts.append(
         "// GENERATED FILE — run `python3 tools/gen_catalog.py` after editing\n"
         "// ui/block-catalog.json. Lowers the Pocket Up palette into Ran lookup\n"
-        "// functions and guarded button() call sites (captions must be literals).\n"
+        "// functions for the .rn core (engine mappings + index arithmetic).\n"
     )
 
     parts.append(match_str_fn("cat_title", "c", [
@@ -200,48 +200,6 @@ def generate() -> str:
         for index, (_, _, block) in enumerate(flat)
         if block["id"] in ACT
     ], 0))
-    parts.append("")
-
-    # Category buttons: three per page, guarded by (g_page, g_cpage).
-    parts.append(
-        "fn emit_cat_buttons() -> i64 {\n"
-        "    if (g_page != 3) { return 0; }"
-    )
-    for cat_index, category in enumerate(catalog):
-        page = cat_index // CATS_PER_PAGE
-        parts.append(f"    if (g_cpage == {page}) {{")
-        parts.append(
-            f"        if (button(\"p3cat{cat_index}\", {rn_str(category['title'])})) {{"
-            f" g_cat = {cat_index}; g_bpage = 0; g_page = 4; g_status = 0; return 1; }}"
-        )
-        parts.append("    }")
-    parts.append("    return 0;")
-    parts.append("}")
-    parts.append("")
-
-    # Block buttons: three per (category, page) slot.
-    parts.append(
-        "fn emit_block_buttons() -> i64 {\n"
-        "    if (g_page != 4) { return 0; }"
-    )
-    for cat_index in range(len(catalog)):
-        size = cat_size[cat_index]
-        pages = (size + BLOCKS_PER_PAGE - 1) // BLOCKS_PER_PAGE
-        for page in range(pages):
-            parts.append(f"    if (g_cat == {cat_index} && g_bpage == {page}) {{")
-            for slot in range(BLOCKS_PER_PAGE):
-                local = page * BLOCKS_PER_PAGE + slot
-                if local >= size:
-                    continue
-                index = cat_first[cat_index] + local
-                title = flat[index][2]["title"]
-                parts.append(
-                    f"        if (button(\"p4b{index}\", {rn_str(title)})) {{"
-                    f" return eng_add_catalog({index}); }}"
-                )
-            parts.append("    }")
-    parts.append("    return 0;")
-    parts.append("}")
     parts.append("")
 
     return "\n".join(parts)

@@ -6,9 +6,9 @@ mistakes that otherwise waste a CI round-trip:
 
   * unbalanced () {} [] / unterminated strings
   * arity mismatches on our own fn definitions vs call sites
-  * button()/label() with a non-literal caption (Ran requires literals)
+  * calls to unknown functions (catches retired VM builtins like write_file)
   * import "include/..." targets that do not exist
-  * main.rn drifting from the Android startup shim test/capsule_shooter.rn
+  * retired module imports (json died with the VM in Ran 1.0.1)
 """
 
 from __future__ import annotations
@@ -26,12 +26,11 @@ KEYWORDS = {
     "true", "false", "unsafe", "struct", "enum", "as",
 }
 BUILTINS = {
-    "button", "label", "pixel_rect", "image", "play_sound", "play_music",
-    "stop_music", "joystick", "tick", "game", "scene3d", "box3d", "camera3d",
-    "snake", "alloc_array", "array_len", "itoa", "imod", "iclamp",
-    "now_ms", "time_ms", "file_exists", "read_file", "write_file",
-    "json_has", "json_get_i64", "json_get_f64", "json_get_bool",
-    "json_get_str", "json_get_raw", "json_number",
+    # Ran 1.0.1 intrinsics our sources may call
+    "alloc_array", "array_len", "imod", "iclamp", "print",
+    "now_ms", "elapsed_ms",
+    "text_copy_bytes", "text_byte_len",
+    "write_bytes", "read_bytes_into",
 }
 
 
@@ -248,22 +247,10 @@ def check_unknown_calls(toks: list[Tok], fns: dict[str, tuple[int, bool, int]]) 
             raise SystemExit(f"line {tok.line}: unknown function {tok.value}()")
 
 
-def check_captions(toks: list[Tok]) -> None:
-    for i, tok in enumerate(toks):
-        if tok.kind == "ident" and tok.value in ("button", "label"):
-            if i + 1 >= len(toks) or toks[i + 1].value != "(":
-                continue
-            nxt = toks[i + 2] if i + 2 < len(toks) else None
-            if nxt is None or nxt.kind != "string":
-                raise SystemExit(
-                    f"line {tok.line}: {tok.value}() caption must be a string literal"
-                )
-
-
 def check_imports(path: Path) -> None:
     for m in re.finditer(r'^\s*import\s+"([^"]+)"\s*;', path.read_text(encoding="utf-8"), re.M):
         target = m.group(1)
-        if target in ("json", "fs", "math", "time"):
+        if target in ("fs", "math", "time", "text", "process"):
             continue
         if not (ROOT / target).exists():
             raise SystemExit(f"{path.name}: import target missing: {target}")
@@ -277,7 +264,6 @@ def main() -> int:
         try:
             check_balance(text, path)
             toks = tokenize(text, path)
-            check_captions(toks)
             check_imports(path)
             all_toks.extend(toks)
         except SystemExit as exc:
@@ -290,16 +276,6 @@ def main() -> int:
         check_calls(all_toks, fns)
     except SystemExit as exc:
         print(exc, file=sys.stderr)
-        return 1
-    shim = ROOT / "test" / "capsule_shooter.rn"
-    if not shim.exists():
-        print("test/capsule_shooter.rn missing (Android startup shim)", file=sys.stderr)
-        return 1
-    if shim.read_text(encoding="utf-8") != (ROOT / "main.rn").read_text(encoding="utf-8"):
-        print(
-            "test/capsule_shooter.rn differs from main.rn — copy main.rn over it",
-            file=sys.stderr,
-        )
         return 1
     print(f"lint OK: {len(SOURCES)} files, {len(fns)} functions")
     return 0

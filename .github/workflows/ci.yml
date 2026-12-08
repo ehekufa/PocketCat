@@ -11,83 +11,44 @@ permissions:
 
 jobs:
   check:
-    name: Ran check · lint · tests
+    name: Singularity check · lint · smoke
     runs-on: ubuntu-latest
     steps:
       - name: Checkout PocketCat
         uses: actions/checkout@v7
 
-      - name: Checkout Ran compiler
+      - name: Checkout Ran 1.0.1
         uses: actions/checkout@v7
         with:
           repository: ehekufa/ranlang
-          ref: arena/a70b9628-ranlang
+          ref: 1.0.1
           path: ranlang
 
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache cargo
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ranlang/target
-          key: cargo-${{ runner.os }}-ranlang-${{ hashFiles('ranlang/Cargo.toml') }}
-
-      - name: Build Ran compiler
-        run: cargo build --release --manifest-path ranlang/Cargo.toml
+      - name: Bootstrap Singularity
+        run: ./ranlang/singularity bootstrap
 
       - name: Generated catalog is up to date
         run: python3 tools/gen_catalog.py --check
 
-      - name: Static lint (balance, arity, literal captions)
+      - name: Static lint (balance, arity, unknown calls)
         run: python3 tools/lint_rn.py
 
-      - name: rn check
-        run: ./ranlang/target/release/rn check main.rn
+      - name: singularity check
+        run: ./ranlang/build/singularity-sdk/bin/singularity check main.rn
 
-      - name: rn run smoke test
+      - name: singularity run smoke
         shell: bash
         run: |
           set -euo pipefail
-          ./ranlang/target/release/rn run main.rn | tee "$RUNNER_TEMP/rn-run.txt"
-          if grep -q "Ошибка:" "$RUNNER_TEMP/rn-run.txt"; then
-            echo "::error::rn run reported an error"
+          ./ranlang/build/singularity-sdk/bin/singularity run main.rn \
+            --c-source tools/bridge_stub.c | tee "$RUNNER_TEMP/smoke.txt"
+          if grep -q "Ошибка" "$RUNNER_TEMP/smoke.txt"; then
+            echo "::error::smoke reported an error"
             exit 1
           fi
-          grep -q "Каталог: 243" "$RUNNER_TEMP/rn-run.txt"
-          grep -q "Нажми Играть!" "$RUNNER_TEMP/rn-run.txt"
-          grep -q "КНОПКА" "$RUNNER_TEMP/rn-run.txt"
-
-      - name: Compile harness
-        working-directory: tests/harness
-        run: cargo test --no-run
-
-      - name: Run harness tests
-        shell: bash
-        working-directory: tests/harness
-        run: |
-          set -uo pipefail
-          result=0
-          cargo test -- --test-threads=1 --nocapture > "$RUNNER_TEMP/harness.log" 2>&1 || result=$?
-          cat "$RUNNER_TEMP/harness.log"
-          if [ "$result" -ne 0 ]; then
-            grep -E "DIAG|panicked|Ошибка:" "$RUNNER_TEMP/harness.log" | head -n 30 | while IFS= read -r line; do
-              enc="${line//'%'/'%25'}"
-              enc="${enc//$'\r'/'%0D'}"
-              enc="${enc//$'\n'/'%0A'}"
-              echo "::error title=harness panic::$enc"
-            done
-            exit "$result"
-          fi
-
-      - name: Upload harness log
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: harness-log
-          path: ${{ runner.temp }}/harness.log
-          if-no-files-found: ignore
-          retention-days: 7
+          grep -q "Каталог:" "$RUNNER_TEMP/smoke.txt"
+          grep -q "243" "$RUNNER_TEMP/smoke.txt"
+          grep -q "Нажми Играть!" "$RUNNER_TEMP/smoke.txt"
+          grep -q "Сохранение: OK" "$RUNNER_TEMP/smoke.txt"
+          grep -q "Загрузка: OK" "$RUNNER_TEMP/smoke.txt"
+          grep -q "Блок добавлен" "$RUNNER_TEMP/smoke.txt"

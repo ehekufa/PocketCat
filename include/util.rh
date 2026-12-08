@@ -1,5 +1,5 @@
 // Vocabulary + integer helpers. Ran strings are immutable (only +, ==, !=),
-// so all names come from positional tables; numbers print through itoa().
+// so all names come from positional tables (Ran 1.0.1 has no string concat).
 
 fn imod(a: i64, b: i64) -> i64 {
     if (b == 0) { return 0; }
@@ -14,29 +14,12 @@ fn iclamp(v: i64, lo: i64, hi: i64) -> i64 {
     return v;
 }
 
-fn digit_char(d: i64) -> str {
-    return match d {
-        0 => "0", 1 => "1", 2 => "2", 3 => "3", 4 => "4",
-        5 => "5", 6 => "6", 7 => "7", 8 => "8", 9 => "9",
-        _ => "?",
-    };
-}
-
-fn itoa(v: i64) -> str {
-    if (v < 0) {
-        if (v == -9223372036854775807 - 1) { return "-9223372036854775808"; }
-        return "-" + itoa(0 - v);
-    }
-    if (v < 10) { return digit_char(v); }
-    return itoa(v / 10) + digit_char(v - (v / 10) * 10);
-}
-
 fn scene_name(s: i64) -> str {
     return match s {
         0 => "Меню",
         1 => "Режимы",
         2 => "Плохая концовка",
-        _ => "Сцена " + itoa(s + 1),
+        _ => "Сцена",
     };
 }
 
@@ -45,7 +28,7 @@ fn obj_name(p: i64) -> str {
         0 => "Котик",
         1 => "Звезда",
         2 => "Игрок",
-        _ => "Объект " + itoa(p + 1),
+        _ => "Объект",
     };
 }
 
@@ -55,7 +38,7 @@ fn var_name(p: i64) -> str {
         1 => "Монеты",
         2 => "Время",
         3 => "Счёт",
-        _ => "Переменная " + itoa(p + 1),
+        _ => "Переменная",
     };
 }
 
@@ -103,10 +86,10 @@ fn status_text(c: i64) -> str {
         3 => "Объект создан",
         4 => "Объект удалён",
         5 => "Переменная создана",
-        6 => "Проект сохранён в PocketCat-project.json",
-        7 => "Проект загружен из PocketCat-project.json",
+        6 => "Проект сохранён в PocketCat-project.sav",
+        7 => "Проект загружен из PocketCat-project.sav",
         8 => "Ошибка сохранения проекта",
-        9 => "Файл PocketCat-project.json не найден",
+        9 => "Файл PocketCat-project.sav не найден",
         10 => "Игра запущена",
         11 => "Игра остановлена",
         12 => "Сцена сброшена",
@@ -122,32 +105,3 @@ fn status_text(c: i64) -> str {
 }
 
 // Short human line for one brick in the editor listing.
-fn brick_line(i: i64) -> str {
-    if (br_k[i] == 11) {
-        if (br_b[i] < 0) {
-            return match br_d[i] {
-                9 => "· иначе",
-                10 => "· конец условия",
-                11 => "· конец цикла",
-                12 => "· конец цикла",
-                13 => "· конец цикла",
-                14 => "· конец цикла",
-                15 => "· конец ожидания",
-                _ => "· …",
-            };
-        }
-        if (br_d[i] == 7 || br_d[i] == 8) {
-            return block_title(br_b[i]) + " " + itoa(br_u[i]) + " < " + itoa(br_v[i]);
-        }
-        if (br_t[i] == 40 || br_t[i] == 41 || br_t[i] == 42) {
-            return block_title(br_b[i]) + " " + var_name(br_x[i]) + " = " + itoa(br_u[i]);
-        }
-        return block_title(br_b[i]) + " (" + itoa(br_u[i]) + ", " + itoa(br_v[i]) + ")";
-    }
-    if (br_k[i] == 0) {
-        return native_title(0) + " " + var_name(br_x[i]) + " = " + itoa(br_u[i]);
-    }
-    if (br_k[i] == 10) { return native_title(10) + ": " + say_text(br_x[i]); }
-    if (br_k[i] == 1 || br_k[i] == 2) { return native_title(br_k[i]) + " " + scene_name(br_x[i]); }
-    return native_title(br_k[i]) + " " + itoa(br_u[i]);
-}

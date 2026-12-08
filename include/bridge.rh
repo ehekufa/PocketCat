@@ -1,0 +1,137 @@
+// Bridge to the native host (Ran 1.0.1, narrow C ABI).
+//
+// The .rn core owns all game/editor data. The native side (bridge.c on
+// Android, bridge_stub.c on desktop) provides:
+//   * an event queue — Java HUD actions arrive as (kind, a, b) triples;
+//   * a display-slot table — pk_flush() pushes i64 state that the HUD reads
+//     through JNI on every frame;
+//   * a millisecond sleep so the core loop does not busy-spin.
+//
+// Slot ids are shared with the host (bridge.h / PocketCatHud.java):
+//   0 g_scene   1 g_status  2 g_arg0  3 g_arg1
+//   4 g_running 5 g_runscene 6 g_brn  7 g_event (listing event)
+//   10..15      sc_e[6]
+//   20..58      objects of g_scene:  base 20 + pos*13 + field
+//               fields: e x y z r a b t c v l w q
+//   60..97      objects of g_runscene: base 60 + pos*13 + field
+//   100..107    variables of g_scene: base 100 + pos*2 + (0=e, 1=v)
+//   110         brick display count N (scene=g_scene, event=g_event, cap 40)
+//   111..430    bricks: base 111 + i*8 + field
+//               fields: k d t u v x c b
+//   200..217    ob_e[0..17] (per-scene object counts for the projects page)
+//
+// Action kinds (Java -> queue -> act() in main.rn):
+//   1 OPEN_SCENE(a)  2 NEW_SCENE  3 PLAY  4 SAVE  5 LOAD
+//   6 ARG0(a=delta)  7 ARG1(a=delta)  8 DEL_OBJ(a=pos)  9 ADD_OBJ
+//  10 COSTUME(a=pos) 11 ADD_BLOCK(a=catalog index)  12 VAR_ADD
+//  13 VAR_DELTA(a=pos, b=delta)  14 VAR_SHOW(a=pos)  15 VAR_HIDE(a=pos)
+//  16 STOP  17 RESET  18 STEP  19 SET_EVENT(a=event)
+//  20 TOUCH(a=x, b=y)  — stage tap (engine event dispatch, reserved)
+// Poll returns: -1 = host shut down (desktop stub), 0 = no event, >0 = kind.
+
+unsafe extern "C" {
+    fn pk_poll_kind() -> i64;
+    fn pk_poll_a() -> i64;
+    fn pk_poll_b() -> i64;
+    fn pk_set(slot: i64, v: i64) -> i64;
+    fn pk_sleep_ms(ms: i64) -> i64;
+}
+
+fn pk_push(slot: i64, v: i64) {
+    let done = unsafe { pk_set(slot, v) };
+}
+
+fn pk_flush() {
+    pk_push(0, g_scene);
+    pk_push(1, g_status);
+    pk_push(2, g_arg0);
+    pk_push(3, g_arg1);
+    pk_push(4, g_running);
+    pk_push(5, g_runscene);
+    pk_push(6, g_brn);
+    pk_push(7, g_event);
+
+    let mut s = 0;
+    while (s < 6) {
+        pk_push(10 + s, sc_e[s]);
+        s = s + 1;
+    }
+
+    // objects of the edited scene
+    let mut p = 0;
+    while (p < 3) {
+        let idx = g_scene * 3 + p;
+        let b = 20 + p * 13;
+        pk_push(b, ob_e[idx]);
+        pk_push(b + 1, ob_x[idx]);
+        pk_push(b + 2, ob_y[idx]);
+        pk_push(b + 3, ob_z[idx]);
+        pk_push(b + 4, ob_r[idx]);
+        pk_push(b + 5, ob_a[idx]);
+        pk_push(b + 6, ob_b[idx]);
+        pk_push(b + 7, ob_t[idx]);
+        pk_push(b + 8, ob_c[idx]);
+        pk_push(b + 9, ob_v[idx]);
+        pk_push(b + 10, ob_l[idx]);
+        pk_push(b + 11, ob_w[idx]);
+        pk_push(b + 12, ob_q[idx]);
+        p = p + 1;
+    }
+
+    // objects of the running scene (stage on the run page)
+    p = 0;
+    while (p < 3) {
+        let idx = g_runscene * 3 + p;
+        let b = 60 + p * 13;
+        pk_push(b, ob_e[idx]);
+        pk_push(b + 1, ob_x[idx]);
+        pk_push(b + 2, ob_y[idx]);
+        pk_push(b + 3, ob_z[idx]);
+        pk_push(b + 4, ob_r[idx]);
+        pk_push(b + 5, ob_a[idx]);
+        pk_push(b + 6, ob_b[idx]);
+        pk_push(b + 7, ob_t[idx]);
+        pk_push(b + 8, ob_c[idx]);
+        pk_push(b + 9, ob_v[idx]);
+        pk_push(b + 10, ob_l[idx]);
+        pk_push(b + 11, ob_w[idx]);
+        pk_push(b + 12, ob_q[idx]);
+        p = p + 1;
+    }
+
+    // variables of the edited scene
+    p = 0;
+    while (p < 4) {
+        let idx = g_scene * 4 + p;
+        pk_push(100 + p * 2, vr_e[idx]);
+        pk_push(100 + p * 2 + 1, vr_v[idx]);
+        p = p + 1;
+    }
+
+    // brick list for (g_scene, g_event), capped at 40 rows
+    let mut n = 0;
+    let mut i = 0;
+    while (i < g_brn && n < 40) {
+        if (br_s[i] == g_scene && br_e[i] == g_event) {
+            let b = 111 + n * 8;
+            pk_push(b, br_k[i]);
+            pk_push(b + 1, br_d[i]);
+            pk_push(b + 2, br_t[i]);
+            pk_push(b + 3, br_u[i]);
+            pk_push(b + 4, br_v[i]);
+            pk_push(b + 5, br_x[i]);
+            pk_push(b + 6, br_c[i]);
+            pk_push(b + 7, br_b[i]);
+            n = n + 1;
+        }
+        i = i + 1;
+    }
+    pk_push(110, n);
+
+    // per-scene object presence for the projects page
+    i = 0;
+    while (i < 18) {
+        pk_push(200 + i, ob_e[i]);
+        i = i + 1;
+    }
+}

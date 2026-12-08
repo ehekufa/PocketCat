@@ -1,138 +1,21 @@
 name: Android APK
 
+# The APK packaging migrates to Ran 1.0.1 (singularity emit-c + NDK + a
+# Cloudline-style Gradle host with the Java HUD). Until that lands the
+# workflow is manual-only; releases stay available under Releases.
+
 on:
-  push:
-    branches: [main, "arena/**"]
-  pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   apk:
-    name: PocketCat APK · Ran runtime + cgui
+    name: PocketCat APK (migration pending)
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout PocketCat
-        uses: actions/checkout@v7
-
-      - name: Checkout Ran compiler
-        uses: actions/checkout@v7
-        with:
-          repository: ehekufa/ranlang
-          ref: arena/a70b9628-ranlang
-          path: ranlang
-
-      - name: Set up Java
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Rust with Android targets
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          target: aarch64-linux-android,x86_64-linux-android
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-
-      - name: Install Android SDK, NDK, and CMake
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: '8.9'
-
-      - name: Set the app label to PocketCat
-        run: sed -i 's/android:label="Змейка"/android:label="PocketCat"/' ranlang/app/src/main/AndroidManifest.xml
-
-      # `rn build --android` expects a gradlew wrapper next to the compiler,
-      # which this ranlang branch does not ship — call gradle directly with
-      # the same -PranEntry/-PranProjectDir properties the CLI would pass.
-      - name: Build PocketCat APK
-        shell: bash
-        working-directory: ranlang
+      - name: Notice
         run: |
-          set -euo pipefail
-          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
-          gradle --no-daemon --stacktrace :app:assembleDebug \
-            -PranEntry="$GITHUB_WORKSPACE/main.rn" \
-            -PranProjectDir="$GITHUB_WORKSPACE" \
-            | tee "$RUNNER_TEMP/android-build.log"
-
-      - name: Verify the APK contains our runtime sources
-        run: |
-          set -euo pipefail
-          apk="ranlang/app/build/outputs/apk/debug/app-debug.apk"
-          test -f "$apk"
-          unzip -l "$apk" | grep -q "include/state.rh"
-          unzip -l "$apk" | grep -q "include/catalog.rh"
-          unzip -l "$apk" | grep -q "main.rn"
-          unzip -l "$apk" | grep -q "test/capsule_shooter.rn"
-
-      - name: APK diagnostics
-        shell: bash
-        run: |
-          set +e
-          set -uo pipefail
-          apk="ranlang/app/build/outputs/apk/debug/app-debug.apk"
-          BT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/35.0.0"
-          bad=""
-          [ -x "$BT/aapt" ] && bad="$("$BT/aapt" dump badging "$apk" 2>/dev/null)"
-          pkg="$(printf '%s\n' "$bad" | grep -m1 '^package:')"
-          sdk="$(printf '%s\n' "$bad" | grep -m1 '^sdkVersion:')"
-          tgt="$(printf '%s\n' "$bad" | grep -m1 '^targetSdkVersion:')"
-          lbl="$(printf '%s\n' "$bad" | grep -m1 '^application-label:')"
-          echo "::notice title=APK meta::$(du -h "$apk" | cut -f1) ($(stat -c %s "$apk") bytes) | $pkg | $sdk | $tgt | $lbl"
-          nat="$(printf '%s\n' "$bad" | grep -m1 '^native-code:')"
-          libs="$(unzip -l "$apk" | grep -oE 'lib/[^ ]+' | tr '\n' ' ')"
-          echo "::notice title=APK native::${nat:-no badging} | $libs"
-          entries=""
-          for f in AndroidManifest.xml classes.dex resources.arsc; do
-            if unzip -l "$apk" | grep -q "$f"; then entries="$entries OK:$f"; else entries="$entries MISSING:$f"; fi
-          done
-          echo "::notice title=APK entries::$entries"
-          if [ -x "$BT/apksigner" ]; then
-            sig="$("$BT/apksigner" verify --verbose --print-certs "$apk" 2>&1)"
-            rc=$?
-            cert="$(printf '%s\n' "$sig" | grep -m1 'DN:')"
-            first="$(printf '%s\n' "$sig" | head -n 1)"
-            echo "::notice title=APK signature::rc=$rc | $first | $cert"
-          else
-            echo "::notice title=APK signature::apksigner not found"
-          fi
-          if [ -x "$BT/zipalign" ]; then
-            "$BT/zipalign" -c -v 4 "$apk" >/dev/null 2>&1
-            echo "::notice title=APK zipalign::rc=$?"
-          fi
-
-      - name: Publish APK to Releases
-        if: github.event_name != 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          apk="ranlang/app/build/outputs/apk/debug/app-debug.apk"
-          tag="apk-v${{ github.run_number }}"
-          out="pocketcat-debug-v${{ github.run_number }}.apk"
-          cp "$apk" "$out"
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload --clobber "$tag" "$out" --repo "$GITHUB_REPOSITORY"
-          else
-            gh release create "$tag" "$out" \
-              --repo "$GITHUB_REPOSITORY" \
-              --title "PocketCat debug APK · ${{ github.run_number }}" \
-              --notes "Сборка ${GITHUB_REF_NAME} (run ${{ github.run_number }}). Скачайте .apk на телефон и откройте файл — устанавливается напрямую, без zip."
-          fi
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: pocketcat-debug-apk
-          path: ranlang/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
+          echo "Ran 1.0.1 packaging migration in progress."
+          echo "Use the previous APK from Releases until this job builds again."
