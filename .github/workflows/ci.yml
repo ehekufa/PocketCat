@@ -108,4 +108,4 @@ jobs:
 
       - name: Report failed step
         if: failure()
-        run: echo "::error::desktop job failed at step: $(cat "$RUNNER_TEMP/pcstep" 2>/dev/null || echo unknown)"
+        run: 'echo "::error::desktop job failed at step: $(cat "$RUNNER_TEMP/pcstep" 2>/dev/null || echo unknown)"'
