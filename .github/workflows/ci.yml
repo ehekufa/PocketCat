@@ -52,3 +52,50 @@ jobs:
           grep -q "Сохранение: OK" "$RUNNER_TEMP/smoke.txt"
           grep -q "Загрузка: OK" "$RUNNER_TEMP/smoke.txt"
           grep -q "Блок добавлен" "$RUNNER_TEMP/smoke.txt"
+
+  desktop:
+    name: Desktop GUI build (raylib)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PocketCat
+        uses: actions/checkout@v7
+
+      - name: Checkout Ran 1.0.1
+        uses: actions/checkout@v7
+        with:
+          repository: ehekufa/ranlang
+          ref: 1.0.1
+          path: ranlang
+
+      - name: Install desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev libx11-dev libxrandr-dev \
+            libxinerama-dev libxcursor-dev libxi-dev xvfb xauth
+
+      - name: Bootstrap Singularity
+        run: ./ranlang/singularity bootstrap
+
+      - name: Build raylib
+        run: |
+          cmake -S ranlang/third_party/raylib -B build/raylib \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_EXAMPLES=OFF
+          cmake --build build/raylib --parallel
+
+      - name: Build PocketCat desktop
+        run: |
+          ./ranlang/build/singularity-sdk/bin/singularity build main.rn \
+            -o pocketcat \
+            --c-source tools/bridge.c \
+            --c-source tools/ui_host.c \
+            --c-include tools \
+            --c-include include \
+            --c-include ranlang/third_party/raylib/src \
+            --link-search build/raylib/src \
+            --link-lib raylib \
+            --link-arg -lX11 --link-arg -lXrandr --link-arg -lXinerama \
+            --link-arg -lXcursor --link-arg -lpthread --link-arg -ldl \
+            --link-arg -lm
+
+      - name: Run GUI smoke (xvfb)
+        run: PC_SMOKE=1 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./pocketcat

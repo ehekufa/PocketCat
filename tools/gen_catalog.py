@@ -20,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CATALOG_JSON = ROOT / "ui" / "block-catalog.json"
 OUTPUT = ROOT / "include" / "catalog.rh"
+OUTPUT_C = ROOT / "include" / "catalog.h"
 
 # Pocket Up control-flow block ids -> engine control codes.
 CTRL = {
@@ -95,6 +96,11 @@ CATS_PER_PAGE = 3
 
 # Event-category ids that only switch the active event (no brick is added).
 TOUCH_EVENT_IDS = {"touchObject", "touchScreen", "onTouchObject", "onTouchScreen"}
+
+
+def c_str(value: str) -> str:
+    out = value.replace('\\', '\\\\').replace('"', '\\"')
+    return '"' + out + '"'
 
 
 def rn_str(value: str) -> str:
@@ -205,18 +211,82 @@ def generate() -> str:
     return "\n".join(parts)
 
 
+def generate_c() -> str:
+    catalog = json.loads(CATALOG_JSON.read_text(encoding="utf-8"))
+    flat: list[tuple[int, dict, dict]] = []
+    cat_first: list[int] = []
+    cat_size: list[int] = []
+    offset = 0
+    for cat_index, category in enumerate(catalog):
+        blocks = category.get("blocks") or []
+        cat_first.append(offset)
+        cat_size.append(len(blocks))
+        for block in blocks:
+            flat.append((cat_index, category, block))
+        offset += len(blocks)
+
+    lines: list[str] = []
+    lines.append("/* GENERATED FILE — run `python3 tools/gen_catalog.py` after editing")
+    lines.append("   ui/block-catalog.json. C-side catalog for the shared raylib UI. */")
+    lines.append("#ifndef POCKETCAT_CATALOG_H")
+    lines.append("#define POCKETCAT_CATALOG_H")
+    lines.append("")
+    lines.append(f"#define PC_CAT_COUNT {len(catalog)}")
+    lines.append(f"#define PC_BLOCK_COUNT {len(flat)}")
+    lines.append("")
+    lines.append("static const char *const PC_CAT_TITLE[PC_CAT_COUNT] = {")
+    for _, category in enumerate(catalog):
+        lines.append(f"    {c_str(category['title'])},")
+    lines.append("};")
+    lines.append("")
+    lines.append("static const int PC_CAT_COLOR[PC_CAT_COUNT] = {")
+    for category in enumerate(catalog):
+        lines.append(f"    0x{color_int(category[1]['color']):06x},")
+    lines.append("};")
+    lines.append("")
+    lines.append("static const int PC_CAT_FIRST[PC_CAT_COUNT] = {")
+    lines.append("    " + ", ".join(str(v) for v in cat_first) + ",")
+    lines.append("};")
+    lines.append("")
+    lines.append("static const int PC_CAT_SIZE[PC_CAT_COUNT] = {")
+    lines.append("    " + ", ".join(str(v) for v in cat_size) + ",")
+    lines.append("};")
+    lines.append("")
+    lines.append("static const char *const PC_BLOCK_TITLE[PC_BLOCK_COUNT] = {")
+    for _, _, block in flat:
+        lines.append(f"    {c_str(block['title'])},")
+    lines.append("};")
+    lines.append("")
+    lines.append("static const int PC_BLOCK_CAT[PC_BLOCK_COUNT] = {")
+    nums = [str(ci) for ci, _, _ in flat]
+    for i in range(0, len(nums), 12):
+        lines.append("    " + ", ".join(nums[i:i + 12]) + ",")
+    lines.append("};")
+    lines.append("")
+    lines.append("#endif /* POCKETCAT_CATALOG_H */")
+    return "\n".join(lines) + "\n"
+
+
 def main() -> int:
     text = generate()
+    text_c = generate_c()
     if "--check" in sys.argv:
-        current = OUTPUT.read_text(encoding="utf-8") if OUTPUT.exists() else ""
-        if current != text:
-            print(f"{OUTPUT} is stale — run python3 tools/gen_catalog.py", file=sys.stderr)
+        ok = True
+        for path, want in ((OUTPUT, text), (OUTPUT_C, text_c)):
+            current = path.read_text(encoding="utf-8") if path.exists() else ""
+            if current != want:
+                print(f"{path} is stale — run python3 tools/gen_catalog.py", file=sys.stderr)
+                ok = False
+        if not ok:
             return 1
         print(f"{OUTPUT}: OK")
+        print(f"{OUTPUT_C}: OK")
         return 0
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text(text, encoding="utf-8")
+    OUTPUT_C.write_text(text_c, encoding="utf-8")
     print(f"wrote {OUTPUT} ({len(text.splitlines())} lines)")
+    print(f"wrote {OUTPUT_C} ({len(text_c.splitlines())} lines)")
     return 0
 
 
