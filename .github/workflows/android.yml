@@ -24,7 +24,7 @@ jobs:
           path: ranlang
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -33,7 +33,9 @@ jobs:
         uses: android-actions/setup-android@v4
 
       - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+        run: |
+          echo "sdkmanager" > "$RUNNER_TEMP/pcstep"
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
@@ -41,16 +43,30 @@ jobs:
           gradle-version: '8.9'
 
       - name: Bootstrap Singularity
-        run: ./ranlang/singularity bootstrap
+        run: |
+          echo "bootstrap" > "$RUNNER_TEMP/pcstep"
+          ./ranlang/singularity bootstrap
 
       - name: Package APK
         run: |
-          bash tools/package-pocketcat-android.sh \
+          echo "package" > "$RUNNER_TEMP/pcstep"
+          set +e
+          out=$(bash tools/package-pocketcat-android.sh \
             ./ranlang/build/singularity-sdk \
-            ./pocketcat-debug.apk
+            ./pocketcat-debug.apk 2>&1)
+          rc=$?
+          echo "$out"
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::package rc=$rc :: $(printf '%s' "$out" | tail -n 8 | tr '\n' ' | ')"
+            exit "$rc"
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: pocketcat-debug-apk
           path: pocketcat-debug.apk
+
+      - name: Report failed step
+        if: failure()
+        run: 'echo "::error::android job failed at step: $(cat "$RUNNER_TEMP/pcstep" 2>/dev/null || echo unknown)"'
