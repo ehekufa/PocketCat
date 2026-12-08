@@ -102,8 +102,9 @@ jobs:
             --link-arg -ldl --link-arg -lm
 
       - name: Run GUI smoke (xvfb)
+        run: |
           echo "gui-smoke" > "$RUNNER_TEMP/pcstep"
-        run: PC_SMOKE=1 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./pocketcat
+          PC_SMOKE=1 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./pocketcat
 
       - name: Report failed step
         if: failure()
