@@ -659,7 +659,8 @@ int ui_pump(void) {
         for (int i = 0; i < 1000; i++) {
             cps[i] = 32 + i; /* ASCII + Latin-1 + Cyrillic block */
         }
-        font = LoadFontEx("assets/font.ttf", 30, cps, 1000);
+        font = LoadFontFromMemory(".ttf", PC_FONT_TTF, (int)PC_FONT_TTF_LEN,
+                                  30, cps, 1000);
         if (font.texture.id == 0) {
             font = GetFontDefault();
         } else {

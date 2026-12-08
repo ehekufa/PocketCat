@@ -11,14 +11,30 @@ android {
         applicationId 'dev.ran.pocketcat'
         minSdk 23
         targetSdk 35
-        versionCode 66
-        versionName 'v66'
+        versionCode 67
+        versionName 'v67'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
     }
     sourceSets.main.jniLibs.srcDir file(providers.gradleProperty('pocketcatLibs').get())
+    signingConfigs {
+        debug {
+            // Стабильный debug-ключ в репозитории: все сборки подписываются
+            // одинаково и обновляются друг поверх друга.
+            storeFile rootProject.file('keystore/pocketcat-debug.p12')
+            storeType 'PKCS12'
+            storePassword 'pocketcat-debug'
+            keyAlias 'pocketcat'
+            keyPassword 'pocketcat-debug'
+        }
+    }
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
+    }
     packaging {
         jniLibs {
             useLegacyPackaging = true
