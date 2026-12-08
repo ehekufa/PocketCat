@@ -97,6 +97,7 @@ jobs:
             -o pocketcat \
             --c-source tools/bridge.c \
             --c-source tools/ui_host.c \
+            --c-source tools/font_data.c \
             --c-include tools \
             --c-include include \
             --c-include ranlang/third_party/raylib/src \

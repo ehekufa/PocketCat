@@ -1,10 +1,14 @@
 # Статус
 
-Проект переписан на язык **Ran** (`main.rn` + `include/*.rh`) по прямому
-запросу пользователя — правила о выборе языка ниже описывают прежнюю
-Rust/Slint-версию и сохранены как исторический контекст. Требование
-«сделай yml для билда в .apk» сохранено и выполняется:
-`.github/workflows/android.yml` собирает APK через Gradle-проект ranlang.
+Проект на **Ran 1.0.1** (singularity AOT, без VM и без UI-встроенностей
+рангана): ядро — `main.rn` + `include/*.rh`, интерфейс — **один общий
+C/raylib-слой** `tools/ui_host.c` (+ `tools/bridge.c`), который одинаково
+выглядит на ПК и Android. Десктоп собирает CI (raylib, xvfb-смоук), Android —
+`.github/workflows/android.yml` → APK (NativeActivity, arm64+x86_64) и
+GitHub Release по тегу `apk-v*`. Каталог блоков генерируется в `catalog.rh`
+и `catalog.h` из `ui/block-catalog.json`.
+
+Требование «сделай yml для билда в .apk» выполняется: `android.yml`.
 
 ---
 
